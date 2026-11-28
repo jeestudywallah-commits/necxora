@@ -424,3 +424,70 @@ export function selectSuggestedUsers(
     .slice(0, limit);
 }
 
+export function isProfileAlreadyComplete(profile = {}, overrides = {}) {
+  const onboardingFlag =
+    overrides.onboardingCompleted !== undefined ? overrides.onboardingCompleted : profile?.onboardingCompleted;
+  if (onboardingFlag === true) return true;
+
+  const displayName = String(overrides.displayName ?? profile?.displayName ?? '').trim();
+  const username = String(overrides.username ?? profile?.username ?? '').trim().toLowerCase();
+  const gender = String(overrides.gender ?? profile?.gender ?? '').trim();
+  const phoneNumber = String(overrides.phoneNumber ?? profile?.phoneNumber ?? '').trim();
+  const bio = String(overrides.bio ?? profile?.bio ?? '').trim();
+  const locationLabel = String(overrides.locationLabel ?? profile?.locationLabel ?? '').trim();
+  const website = String(overrides.website ?? profile?.website ?? '').trim();
+  const customStatus = String(overrides.customStatus ?? profile?.customStatus ?? '').trim();
+  const interests = Array.isArray(overrides.interests ?? profile?.interests)
+    ? overrides.interests ?? profile?.interests
+    : [];
+
+  const hasCustomName =
+    displayName.length >= 2 && displayName !== 'NEXORA Member' && !/^Member \d+$/.test(displayName);
+  const hasCustomUsername =
+    username.length >= 2 && username !== 'member' && username !== 'nx_member' && !username.startsWith('nx_');
+  const hasGender = Boolean(gender);
+  const hasPhone = Boolean(phoneNumber);
+  const hasSocialDetails =
+    (bio.length > 0 && bio !== 'Connect. Create. Share.') ||
+    Boolean(locationLabel) ||
+    Boolean(website) ||
+    interests.length > 0 ||
+    (customStatus.length > 0 && customStatus !== 'Active on NEXORA');
+
+  if (onboardingFlag === false) {
+    return hasCustomName && hasCustomUsername && (hasGender || hasSocialDetails);
+  }
+  return hasCustomName && hasCustomUsername && (hasGender || hasPhone || hasSocialDetails);
+}
+
+export function shouldShowFirstLoginSetup({
+  fromSignup = false,
+  firestoreSetupDone = false,
+  serverSetupDone = false,
+  localSetupDone = false,
+  localSetupShown = false,
+  profileAlreadyComplete = false,
+  isNewUserDoc = false,
+  onboardingCompleted,
+  preSyncStatus = null,
+} = {}) {
+  if (
+    fromSignup ||
+    firestoreSetupDone ||
+    serverSetupDone ||
+    localSetupDone ||
+    localSetupShown ||
+    profileAlreadyComplete
+  ) {
+    return false;
+  }
+  if (isNewUserDoc || onboardingCompleted === false || onboardingCompleted !== true) {
+    return true;
+  }
+  if (preSyncStatus && (!preSyncStatus.exists || preSyncStatus.setupCompleted === false)) {
+    return true;
+  }
+  return false;
+}
+
+

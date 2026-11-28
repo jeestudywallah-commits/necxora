@@ -227,17 +227,13 @@ export function mountNexoraApiRoutes(
     const gender = typeof body.gender === 'string' ? body.gender.trim().slice(0, 32) : undefined;
     const setupCompleted = typeof body.setupCompleted === 'boolean' ? body.setupCompleted : undefined;
     const authEmail = String(verified.email || '').trim().toLowerCase();
-
-    if (!authEmail) {
-      res.status(400).json({ ok: false, error: 'Account email identity is missing.' });
-      return;
-    }
+    const resolvedPhone = phoneNumber || (typeof verified.phoneNumber === 'string' ? verified.phoneNumber.trim().slice(0, 32) : undefined);
 
     const result = upsertAuthDirectoryEntry({
       uid: verified.uid,
       authEmail,
       username,
-      phoneNumber,
+      phoneNumber: resolvedPhone,
       gender,
       setupCompleted,
     });

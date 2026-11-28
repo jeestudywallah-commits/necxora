@@ -7,7 +7,9 @@ import {
   canUserViewPost,
   estimateJsonByteSize,
   filterAndSortFeedPosts,
+  isProfileAlreadyComplete,
   selectSuggestedUsers,
+  shouldShowFirstLoginSetup,
 } from '../js/social_utils.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -265,4 +267,87 @@ test('Security & Blueprint parity audit: no demo auth bypass, no wildcard writes
   assert.ok(socialSrc.includes("query(collection(db, 'stories', item.id, 'views'), where('viewerUid', '>', ''))"));
   assert.ok(appSrc.includes("query(collection(db, 'servers', serverId, 'members'), where('role', 'in', ['owner', 'moderator', 'member']))"));
   assert.ok(appSrc.includes('limit(250)'));
+});
+
+test('First-time login setup shows only once and stays hidden when profile is completed', () => {
+  // 1. Newly auto-provisioned Firebase Auth user on very first login -> shows setup once
+  const freshAutoDoc = {
+    displayName: 'student2',
+    username: 'student2',
+    bio: 'Connect. Create. Share.',
+    customStatus: 'Active on NEXORA',
+    onboardingCompleted: false,
+  };
+  assert.equal(isProfileAlreadyComplete(freshAutoDoc), false);
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      isNewUserDoc: false,
+      onboardingCompleted: false,
+      profileAlreadyComplete: false,
+      preSyncStatus: { exists: true, setupCompleted: false },
+    }),
+    true
+  );
+
+  // 2. Once shown once in browser or recorded on server/Firestore -> never shows again
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      isNewUserDoc: false,
+      onboardingCompleted: false,
+      profileAlreadyComplete: false,
+      localSetupShown: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      isNewUserDoc: true,
+      onboardingCompleted: false,
+      profileAlreadyComplete: false,
+      serverSetupDone: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      fromSignup: true,
+      isNewUserDoc: true,
+      onboardingCompleted: false,
+    }),
+    false
+  );
+
+  // 3. Profile completed via Edit Profile or Settings (gender or social details filled) -> never shows
+  const completedViaEditProfile = {
+    displayName: 'Student Two',
+    username: 'student_two',
+    gender: 'male',
+    onboardingCompleted: false,
+  };
+  assert.equal(isProfileAlreadyComplete(completedViaEditProfile), true);
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      isNewUserDoc: false,
+      onboardingCompleted: false,
+      profileAlreadyComplete: isProfileAlreadyComplete(completedViaEditProfile),
+    }),
+    false
+  );
+
+  // 4. Legacy user doc without onboardingCompleted field, with bio/phone filled -> treated as complete
+  const legacyProfile = {
+    displayName: 'Rahul Sharma',
+    username: 'rahul_sharma',
+    phoneNumber: '9876543210',
+    bio: 'Creator on NEXORA',
+  };
+  assert.equal(isProfileAlreadyComplete(legacyProfile), true);
+  assert.equal(
+    shouldShowFirstLoginSetup({
+      isNewUserDoc: false,
+      onboardingCompleted: undefined,
+      profileAlreadyComplete: true,
+    }),
+    false
+  );
 });

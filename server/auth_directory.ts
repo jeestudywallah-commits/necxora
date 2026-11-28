@@ -111,20 +111,24 @@ export function checkSignupIdentifierAvailability(input: {
 
 export function upsertAuthDirectoryEntry(input: {
   uid: string;
-  authEmail: string;
+  authEmail?: string;
   username?: string;
   phoneNumber?: string;
   gender?: string;
   setupCompleted?: boolean;
 }): { ok: boolean; error?: string; record?: AuthDirectoryRecord } {
   const uid = String(input.uid || '').trim();
-  const authEmail = String(input.authEmail || '').trim().toLowerCase();
-  if (!uid || !isValidEmailAddress(authEmail)) {
+  const rawEmail = String(input.authEmail || '').trim().toLowerCase();
+  if (!uid) {
     return { ok: false, error: 'Valid account identity is required.' };
+  }
+  if (rawEmail && !isValidEmailAddress(rawEmail)) {
+    return { ok: false, error: 'Valid account email identity is required.' };
   }
 
   const dir = readDirectory();
   const existing = dir[uid];
+  const authEmail = rawEmail || existing?.authEmail || '';
   const usernameLower = input.username !== undefined ? normalizeUserId(input.username) : existing?.usernameLower || '';
   const phoneDigits = input.phoneNumber !== undefined ? normalizePhoneDigits(input.phoneNumber) : existing?.phoneDigits || '';
 

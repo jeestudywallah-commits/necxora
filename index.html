@@ -484,7 +484,49 @@
         </div>
       </section>
 
-      <!-- Section 5: Final CTA / About -->
+      <!-- Section 5: Interactive DitherVeil Showcase -->
+      <section class="section" id="dither-showcase" aria-labelledby="dither-showcase-heading">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <span class="section-index">05 · INTERACTIVE MEDIA LAB</span>
+              <h2 class="section-title" id="dither-showcase-heading">Floyd-Steinberg DitherVeil.</h2>
+            </div>
+            <p class="section-desc">
+              Move your pointer across the canvas to peel back the duotone halftone veil, or click anywhere to trigger an expanding reveal pulse.
+            </p>
+          </div>
+
+          <div
+            style="border-radius: 16px; border: 1px solid var(--nx-border-strong); overflow: hidden; background-color: #120f17;"
+          >
+            <div id="nx-dither-veil-root"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: Interactive AeroShards Showcase -->
+      <section class="section alt" id="shards-showcase" aria-labelledby="shards-showcase-heading">
+        <div class="container">
+          <div class="section-header">
+            <div>
+              <span class="section-index">06 · 3D WEBGL SHARDS</span>
+              <h2 class="section-title" id="shards-showcase-heading">AeroShards Dynamic Ribbon Field.</h2>
+            </div>
+            <p class="section-desc">
+              Interact with WebGPU-accelerated glass shards, depth-of-field bloom, click ripples, and hold-to-gather swirling physics.
+            </p>
+          </div>
+
+          <div
+            style="border-radius: 16px; border: 1px solid var(--nx-border-strong); overflow: hidden; background-color: #0b090f;"
+          >
+            <div id="nx-aero-shards-root"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 7: Final CTA / About -->
       <section class="cta-section" id="about">
         <div class="container">
           <div class="cta-box">
@@ -545,5 +587,7 @@
     </div>
 
     <script type="module" src="/js/landing.js"></script>
+    <script type="module" src="/src/components/mountDitherVeil.tsx"></script>
+    <script type="module" src="/src/components/mountAeroShards.tsx"></script>
   </body>
 </html>

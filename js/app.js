@@ -5763,6 +5763,7 @@ function bindEvents() {
         customStatus,
         bio,
         status: profile.status,
+        markSetupCompleted: true,
       });
       if (updated) {
         Object.assign(profile, { ...updated, customStatus, bio });

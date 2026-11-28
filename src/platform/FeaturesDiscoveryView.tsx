@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import type { DiscoveryCategory, EvaluatedFeatureEntry, FeatureAvailability } from '../../shared/featureRegistry';
 import { apiV1Request } from './apiClient';
+import DitherVeil from '../components/DitherVeil';
+import AeroShards from '../components/AeroShards';
 
 interface FeaturesDiscoveryViewProps {
   onNavigate: (section: string, opts?: Record<string, string>) => void;
@@ -196,6 +198,67 @@ export const FeaturesDiscoveryView: React.FC<FeaturesDiscoveryViewProps> = ({ on
           </button>
         )}
       </div>
+
+      {/* Interactive DitherVeil Visual Showcase */}
+      <section className="overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[#120f17]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-card-bg)] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">DitherVeil Interactive Canvas</h2>
+            <p className="text-xs text-[var(--nx-text-secondary)]">
+              Hover to reveal through the Floyd-Steinberg halftone veil or click for a burst wave.
+            </p>
+          </div>
+        </div>
+        <div style={{ width: '100%', height: '600px', position: 'relative' }}>
+          <DitherVeil
+            src="https://images.unsplash.com/photo-1737071371043-761e02b1ef95?q=80&w=1400&auto=format&fit=crop"
+            pattern="floyd"
+            pixelSize={2}
+            inkColor="#120f17"
+            paperColor="#f4f1ea"
+            revealRadius={200}
+            softness={0.6}
+            linger={1}
+            fit="contain"
+            rimColor="#a78bfa"
+            palette="duotone"
+            levels={2}
+            contrast={1.15}
+            brightness={0}
+            rim={0}
+            reverse={false}
+            wander={false}
+            clickBurst
+          />
+        </div>
+      </section>
+
+      {/* Interactive AeroShards Visual Showcase */}
+      <section className="overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[#0b090f]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-card-bg)] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--nx-text)]">AeroShards Dynamic Ribbon Field</h2>
+            <p className="text-xs text-[var(--nx-text-secondary)]">
+              Interactive WebGPU glass shards, click pulse rings, and hold-to-gather swirl physics.
+            </p>
+          </div>
+        </div>
+        <div style={{ width: '100%', height: '600px', position: 'relative' }}>
+          <AeroShards
+            shardColor="#896ABD"
+            accentColor="#A855F7"
+            placement="full"
+            material="glass"
+            markers="plus"
+            count={1300}
+            depthOfField={0.75}
+            vignette={0.3}
+            mouseInteraction
+            pulseOnClick
+            holdToGather
+          />
+        </div>
+      </section>
 
       {/* Search & Category Filter */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-card-bg)] p-3">

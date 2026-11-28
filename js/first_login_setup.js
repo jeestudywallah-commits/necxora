@@ -3,6 +3,7 @@ import {
   completeFirstLoginSetup,
   isValidPhoneWithoutAt,
   isValidUserIdWithoutAt,
+  markFirstLoginSetupSeen,
 } from './profile.js';
 import { notifyUser } from './notifications.js';
 
@@ -308,6 +309,7 @@ export function openFirstLoginSetupModal(fbUser, loadedProfile, onComplete) {
 
   overlay.hidden = false;
   overlay.classList.add('open');
+  markFirstLoginSetupSeen(fbUser);
 
   if (nameEl instanceof HTMLInputElement) {
     setTimeout(() => nameEl.focus(), 40);

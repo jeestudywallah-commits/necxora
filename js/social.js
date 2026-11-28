@@ -6366,6 +6366,7 @@ let pendingStoryStudioDataUrl = '';
           website,
           interests,
           bio,
+          markSetupCompleted: true,
         });
         if (updated) {
           Object.assign(profile, {

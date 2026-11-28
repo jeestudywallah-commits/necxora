@@ -1,7 +1,7 @@
 import { updatePassword, updateProfile } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, enableNetwork, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase.js';
-import { sanitizeSafeUrl } from './social_utils.js';
+import { sanitizeSafeUrl, isProfileAlreadyComplete, shouldShowFirstLoginSetup } from './social_utils.js';
 
 export const ALLOWED_GENDERS = new Set(['', 'male', 'female', 'non_binary', 'other', 'prefer_not_to_say']);
 
@@ -52,7 +52,35 @@ export function markLocalFirstLoginSetupDone(uid) {
   if (!uid || typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(`nx_first_login_setup_done:${uid}`, '1');
+    localStorage.setItem(`nx_first_login_setup_shown:${uid}`, '1');
   } catch {}
+}
+
+export function hasLocalFirstLoginSetupShown(uid) {
+  if (!uid || typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(`nx_first_login_setup_shown:${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markLocalFirstLoginSetupShown(uid) {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`nx_first_login_setup_shown:${uid}`, '1');
+  } catch {}
+}
+
+export function markFirstLoginSetupSeen(user) {
+  const uid = user?.uid;
+  if (!uid) return;
+  markLocalFirstLoginSetupShown(uid);
+  syncAuthDirectoryEntry(user, { setupCompleted: true }).catch(() => {});
+  updateDoc(doc(db, 'users', uid), {
+    onboardingCompleted: true,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
 }
 
 async function fetchAuthDirectorySetupStatus(user) {
@@ -147,7 +175,18 @@ export async function ensureUserProfile(user, extra = {}) {
 
   // 1. Fetch or create public user document
   try {
-    const snap = await getDoc(userRef);
+    let snap;
+    try {
+      snap = await getDoc(userRef);
+    } catch (readErr) {
+      const errMsg = String(readErr?.message || '').toLowerCase();
+      if (errMsg.includes('client is offline') || errMsg.includes('unavailable')) {
+        await enableNetwork(db).catch(() => {});
+        snap = await getDoc(userRef);
+      } else {
+        throw readErr;
+      }
+    }
 
     if (!snap.exists()) {
       isNewUserDoc = true;
@@ -300,22 +339,41 @@ export async function ensureUserProfile(user, extra = {}) {
       syncRes?.data?.setupCompleted
   );
   const localSetupDone = hasLocalFirstLoginSetupDone(user.uid);
+  const localSetupShown = hasLocalFirstLoginSetupShown(user.uid);
   const firestoreSetupDone = publicProfile?.onboardingCompleted === true;
+  const resolvedGender = String(publicProfile?.gender || preSyncStatus?.gender || syncRes?.data?.gender || '');
 
-  let needsFirstLoginSetup = false;
-  if (fromSignup || firestoreSetupDone || serverSetupDone || localSetupDone) {
-    needsFirstLoginSetup = false;
-  } else if (
-    isNewUserDoc ||
-    publicProfile?.onboardingCompleted === false ||
-    publicProfile?.onboardingCompleted !== true
-  ) {
-    needsFirstLoginSetup = true;
-  } else if (preSyncStatus && (!preSyncStatus.exists || preSyncStatus.setupCompleted === false)) {
-    needsFirstLoginSetup = true;
+  const profileAlreadyComplete = isProfileAlreadyComplete(publicProfile, {
+    displayName: publicProfile?.displayName || displayName,
+    username: effectiveUsername,
+    gender: resolvedGender,
+    phoneNumber: resolvedPhone,
+  });
+
+  if (profileAlreadyComplete) {
+    markLocalFirstLoginSetupDone(user.uid);
+    if (!serverSetupDone) {
+      syncAuthDirectoryEntry(user, { setupCompleted: true }).catch(() => {});
+    }
+    if (!firestoreSetupDone && !isNewUserDoc) {
+      updateDoc(userRef, {
+        onboardingCompleted: true,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
   }
 
-  const resolvedGender = String(publicProfile?.gender || preSyncStatus?.gender || syncRes?.data?.gender || '');
+  const needsFirstLoginSetup = shouldShowFirstLoginSetup({
+    fromSignup,
+    firestoreSetupDone,
+    serverSetupDone,
+    localSetupDone,
+    localSetupShown,
+    profileAlreadyComplete,
+    isNewUserDoc,
+    onboardingCompleted: publicProfile?.onboardingCompleted,
+    preSyncStatus,
+  });
 
   return {
     ...publicProfile,
@@ -580,6 +638,21 @@ export async function updateUserProfile(uid, updates) {
       updateDoc(doc(db, 'users', uid), { gender: cleanGender, updatedAt: serverTimestamp() }).catch(() => {});
     }
 
+    const shouldMarkSetupDone =
+      Boolean(updates.markSetupCompleted) ||
+      isProfileAlreadyComplete(payload, {
+        gender: cleanGender,
+        phoneNumber: cleanPhone,
+      });
+
+    if (shouldMarkSetupDone) {
+      markLocalFirstLoginSetupDone(uid);
+      updateDoc(doc(db, 'users', uid), {
+        onboardingCompleted: true,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+
     if (cleanPhone) {
       setDoc(
         doc(db, 'users', uid, 'private', 'info'),
@@ -602,6 +675,7 @@ export async function updateUserProfile(uid, updates) {
               username,
               ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
               ...(cleanGender !== undefined ? { gender: cleanGender } : {}),
+              ...(shouldMarkSetupDone ? { setupCompleted: true } : {}),
             }),
           })
         )

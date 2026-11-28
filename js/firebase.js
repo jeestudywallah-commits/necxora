@@ -1,7 +1,6 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
-  disableNetwork,
   doc,
   enableNetwork,
   getDocFromServer,
@@ -22,7 +21,6 @@ function createDb() {
       app,
       {
         experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 20 },
       },
       firebaseConfig.firestoreDatabaseId || undefined
     );
@@ -104,6 +102,8 @@ export async function testConnection(retryCount = 0) {
       await auth.authStateReady().catch(() => {});
     }
     if (isUnloading) return;
+    await enableNetwork(db).catch(() => {});
+    if (isUnloading) return;
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (isUnloading) return;
@@ -133,13 +133,10 @@ if (typeof window !== 'undefined') {
   });
   window.addEventListener('pagehide', () => {
     isUnloading = true;
-    disableNetwork(db).catch(() => {});
   });
-  window.addEventListener('pageshow', (event) => {
+  window.addEventListener('pageshow', () => {
     isUnloading = false;
-    if (event.persisted) {
-      enableNetwork(db).catch(() => {});
-    }
+    enableNetwork(db).catch(() => {});
   });
 }
 
