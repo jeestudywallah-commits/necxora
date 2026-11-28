@@ -147,7 +147,7 @@ export function formatFriendlyError(err, fallbackMessage = '') {
     code === 'auth/app-not-authorized' ||
     code === 'auth/user-disabled'
   ) {
-    return 'You cannot enter with this sign-in option right now. Please try Email & Password or check back shortly.';
+    return 'You cannot enter with this sign-in option right now. Please try another sign-in option or check back shortly.';
   }
 
   if (
