@@ -8,7 +8,7 @@ import {
   getFirestore,
   initializeFirestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import firebaseConfig from './firebase-config.js';
 import { formatFriendlyError, installGlobalErrorShield, notifyUser } from './notifications.js';
 
 installGlobalErrorShield();

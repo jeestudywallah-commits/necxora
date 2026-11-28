@@ -1,10 +1,6 @@
-import fs from 'fs';
-import path from 'path';
+import { loadFirebaseConfigFromDisk } from '../js_store_io.ts';
 
-const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const firebaseConfig = fs.existsSync(firebaseConfigPath)
-  ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'))
-  : {};
+const firebaseConfig = loadFirebaseConfigFromDisk();
 
 const PROJECT_ID = String(firebaseConfig.projectId || '');
 const DATABASE_ID = String(firebaseConfig.firestoreDatabaseId || '(default)');

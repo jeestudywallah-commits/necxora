@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { readJsStoreWithMigration, writeJsStore } from './js_store_io.ts';
 
 export interface MediaRecord {
   id: string;
@@ -78,7 +79,8 @@ interface StoreData {
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
-const STORE_PATH = path.join(DATA_DIR, 'nexora_store.json');
+const STORE_PATH = path.join(DATA_DIR, 'nexora_store.js');
+const LEGACY_STORE_JSON_PATH = path.join(DATA_DIR, 'nexora_store.json');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
 function ensureDirs(): void {
@@ -122,9 +124,11 @@ class NexoraStore {
   private load(): void {
     try {
       ensureDirs();
-      if (!fs.existsSync(STORE_PATH)) return;
-      const raw = fs.readFileSync(STORE_PATH, 'utf8');
-      const parsed = JSON.parse(raw);
+      const parsed = readJsStoreWithMigration<Partial<StoreData>>(
+        STORE_PATH,
+        LEGACY_STORE_JSON_PATH,
+        {}
+      );
       if (parsed && typeof parsed === 'object') {
         this.data = {
           media: parsed.media || {},
@@ -142,9 +146,7 @@ class NexoraStore {
   private persist(): void {
     try {
       ensureDirs();
-      const tmp = `${STORE_PATH}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.data), { encoding: 'utf8', mode: 0o600 });
-      fs.renameSync(tmp, STORE_PATH);
+      writeJsStore(STORE_PATH, this.data, { mode: 0o600, atomic: true, pretty: false });
     } catch {
       // Non-fatal persistence guard
     }

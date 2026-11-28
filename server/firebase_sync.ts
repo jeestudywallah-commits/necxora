@@ -11,20 +11,13 @@ import {
   upsertAuthDirectoryEntry,
 } from './auth_directory.ts';
 
-interface FirebaseAppletConfig {
-  projectId?: string;
-  databaseURL?: string;
-  firestoreDatabaseId?: string;
-}
+import {
+  loadFirebaseConfigFromDisk,
+  type FirebaseAppletConfig,
+} from './js_store_io.ts';
 
 function loadFirebaseConfig(): FirebaseAppletConfig {
-  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  if (!fs.existsSync(cfgPath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-  } catch {
-    return {};
-  }
+  return loadFirebaseConfigFromDisk();
 }
 
 function getAdminApp(): App | null {

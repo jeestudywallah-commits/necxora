@@ -1,6 +1,6 @@
-import fs from 'fs';
 import path from 'path';
 import { Router, type Response } from 'express';
+import { readJsStoreWithMigration } from '../js_store_io.ts';
 import {
   NEXORA_FEATURE_REGISTRY,
   type EvaluatedFeatureEntry,
@@ -30,9 +30,9 @@ interface VerificationFileSummary {
 
 function readLatestVerificationSummary(): VerificationFileSummary | null {
   try {
-    const filePath = path.resolve(process.cwd(), 'reports', 'feature-verification.json');
-    if (!fs.existsSync(filePath)) return null;
-    return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as VerificationFileSummary;
+    const jsPath = path.resolve(process.cwd(), 'reports', 'feature-verification.js');
+    const legacyJsonPath = path.resolve(process.cwd(), 'reports', 'feature-verification.json');
+    return readJsStoreWithMigration<VerificationFileSummary | null>(jsPath, legacyJsonPath, null);
   } catch {
     return null;
   }

@@ -2012,6 +2012,13 @@ async function initWorkspaceForUser(fbUser, loadedProfile) {
           username: result.username || profile.username,
           initials: result.initials || profile.initials,
           gender: result.gender || profile.gender,
+          ...(result.phoneNumber ? { phoneNumber: result.phoneNumber } : {}),
+          ...(result.accountPrivacy ? { accountPrivacy: result.accountPrivacy } : {}),
+          ...(result.bio ? { bio: result.bio } : {}),
+          ...(result.locationLabel ? { locationLabel: result.locationLabel } : {}),
+          ...(result.website ? { website: result.website } : {}),
+          ...(result.customStatus ? { customStatus: result.customStatus } : {}),
+          ...(Array.isArray(result.interests) ? { interests: result.interests } : {}),
         });
         directoryMap.set(fbUser.uid, { ...profile, roleId: 'role-owner' });
         rebuildMembersList();

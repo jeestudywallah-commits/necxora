@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { readJsStoreWithMigration, writeJsStore } from './js_store_io.ts';
 
 export interface AuthDirectoryRecord {
   uid: string;
@@ -21,24 +21,20 @@ export function normalizeGender(raw: unknown): { valid: boolean; value: string }
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
-const DIRECTORY_PATH = path.join(DATA_DIR, 'auth_directory.json');
+const DIRECTORY_PATH = path.join(DATA_DIR, 'auth_directory.js');
+const LEGACY_DIRECTORY_JSON_PATH = path.join(DATA_DIR, 'auth_directory.json');
 
 function readDirectory(): Record<string, AuthDirectoryRecord> {
-  try {
-    if (!fs.existsSync(DIRECTORY_PATH)) return {};
-    const raw = fs.readFileSync(DIRECTORY_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  const parsed = readJsStoreWithMigration<Record<string, AuthDirectoryRecord>>(
+    DIRECTORY_PATH,
+    LEGACY_DIRECTORY_JSON_PATH,
+    {}
+  );
+  return parsed && typeof parsed === 'object' ? parsed : {};
 }
 
 function writeDirectory(data: Record<string, AuthDirectoryRecord>): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-  }
-  fs.writeFileSync(DIRECTORY_PATH, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writeJsStore(DIRECTORY_PATH, data, { mode: 0o600, atomic: true, pretty: true });
 }
 
 export function normalizeUserId(raw: string): string {

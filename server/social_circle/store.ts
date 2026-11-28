@@ -1,5 +1,5 @@
-import fs from 'fs';
 import path from 'path';
+import { readJsStoreWithMigration, writeJsStore } from '../js_store_io.ts';
 import {
   envelopeDecryptTokens,
   envelopeEncryptTokens,
@@ -26,7 +26,8 @@ export interface SocialCircleUserData {
 
 type StoreRoot = Record<string, SocialCircleUserData>;
 
-const DEFAULT_STORE_PATH = path.resolve(process.cwd(), '.data', 'social_circle_store.json');
+const DEFAULT_STORE_PATH = path.resolve(process.cwd(), '.data', 'social_circle_store.js');
+const LEGACY_STORE_JSON_PATH = path.resolve(process.cwd(), '.data', 'social_circle_store.json');
 
 export class SocialCircleStore {
   private filePath: string | null;
@@ -41,23 +42,17 @@ export class SocialCircleStore {
 
   private readFromDisk(): StoreRoot {
     if (!this.filePath) return this.memory;
-    try {
-      if (!fs.existsSync(this.filePath)) return {};
-      const raw = fs.readFileSync(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
-    }
+    const parsed = readJsStoreWithMigration<StoreRoot>(
+      this.filePath,
+      this.filePath === DEFAULT_STORE_PATH ? LEGACY_STORE_JSON_PATH : undefined,
+      {}
+    );
+    return parsed && typeof parsed === 'object' ? parsed : {};
   }
 
   private persist(): void {
     if (!this.filePath) return;
-    const dir = path.dirname(this.filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    }
-    fs.writeFileSync(this.filePath, JSON.stringify(this.memory, null, 2), { mode: 0o600 });
+    writeJsStore(this.filePath, this.memory, { mode: 0o600, atomic: true, pretty: true });
   }
 
   private ensureUser(userId: string): SocialCircleUserData {

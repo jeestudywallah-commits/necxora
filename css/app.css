@@ -4142,15 +4142,49 @@ p.member-sub {
 
 .nx-first-login-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 560px;
+  max-height: 92vh;
+  overflow-y: auto;
   background-color: var(--nx-surface, #161b24);
   border: 1px solid var(--nx-border-strong, rgba(255, 255, 255, 0.14));
   border-radius: var(--radius-lg, 16px);
-  padding: 26px;
+  padding: 24px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   color: var(--nx-text-primary, #f2f4f7);
   display: grid;
-  gap: 16px;
+  gap: 14px;
+}
+
+.nx-first-login-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .nx-first-login-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nx-first-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nx-text-muted, #8c96a5);
+}
+
+.nx-first-login-divider::before,
+.nx-first-login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--nx-border-strong, rgba(255, 255, 255, 0.12));
 }
 
 .nx-first-login-head {

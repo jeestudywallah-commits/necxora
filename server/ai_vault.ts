@@ -1,7 +1,7 @@
 import crypto from 'crypto';
-import fs from 'fs';
 import net from 'net';
 import path from 'path';
+import { readJsStoreWithMigration, writeJsStore } from './js_store_io.ts';
 
 export type AiProviderKind = 'gemini' | 'openai' | 'openai_compatible';
 
@@ -36,7 +36,8 @@ export interface StoredProviderRecord {
 export type PublicProviderConfig = Omit<StoredProviderRecord, 'encryptedKey'>;
 
 const VAULT_DIR = path.resolve(process.cwd(), '.data');
-const VAULT_PATH = path.join(VAULT_DIR, 'ai_vault.enc.json');
+const VAULT_PATH = path.join(VAULT_DIR, 'ai_vault.enc.js');
+const LEGACY_VAULT_JSON_PATH = path.join(VAULT_DIR, 'ai_vault.enc.json');
 const EPHEMERAL_VAULT_SECRET = crypto.randomBytes(32).toString('hex');
 const SESSION_SECRET = process.env.SESSION_SECRET || EPHEMERAL_VAULT_SECRET;
 
@@ -172,21 +173,16 @@ export function detectProviderCapabilities(
 }
 
 function readVaultFile(): Record<string, StoredProviderRecord[]> {
-  try {
-    if (!fs.existsSync(VAULT_PATH)) return {};
-    const raw = fs.readFileSync(VAULT_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  const parsed = readJsStoreWithMigration<Record<string, StoredProviderRecord[]>>(
+    VAULT_PATH,
+    LEGACY_VAULT_JSON_PATH,
+    {}
+  );
+  return parsed && typeof parsed === 'object' ? parsed : {};
 }
 
 function writeVaultFile(data: Record<string, StoredProviderRecord[]>): void {
-  if (!fs.existsSync(VAULT_DIR)) {
-    fs.mkdirSync(VAULT_DIR, { recursive: true, mode: 0o700 });
-  }
-  fs.writeFileSync(VAULT_PATH, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writeJsStore(VAULT_PATH, data, { mode: 0o600, atomic: true, pretty: true });
 }
 
 export function sanitizeProviderRecord(rec: StoredProviderRecord): PublicProviderConfig {

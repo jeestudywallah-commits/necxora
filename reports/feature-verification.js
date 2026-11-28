@@ -1,11 +1,12 @@
-{
-  "generatedAt": "2026-11-28T03:44:22.516Z",
-  "passed": true,
+// Auto-generated JavaScript module
+export const featureVerificationReport = {
+  "generatedAt": "2026-11-28T12:22:26.956Z",
+  "passed": false,
   "lintPassed": true,
   "eslintPassed": true,
   "fileErrors": [],
   "totalTests": 74,
-  "failedTests": 0,
+  "failedTests": 1,
   "resultsByTestFile": {
     "tests/api_v1_security.test.mjs": {
       "passed": true,
@@ -43,9 +44,9 @@
       "failed": 0
     },
     "tests/messaging_ui.test.mjs": {
-      "passed": true,
+      "passed": false,
       "total": 4,
-      "failed": 0
+      "failed": 1
     },
     "tests/multi_account_sync.test.mjs": {
       "passed": true,
@@ -113,6 +114,18 @@
       "configured": false,
       "reason": "VTON_PROVIDER_URL and VTON_API_KEY are not configured."
     },
+    "videoRunway": {
+      "configured": false,
+      "reason": "VIDEO_RUNWAY_PROVIDER_URL and VIDEO_RUNWAY_API_KEY are not configured."
+    },
+    "bodyEstimation": {
+      "configured": false,
+      "reason": "BODY_ESTIMATION_URL and BODY_ESTIMATION_API_KEY are not configured; manual measurements only."
+    },
+    "weatherContext": {
+      "configured": false,
+      "reason": "WEATHER_API_KEY is not configured; weather-adaptive styling is disabled."
+    },
     "turnRelay": {
       "configured": false,
       "fallback": "public-stun-only"
@@ -133,7 +146,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "4 checks"
       }
     },
@@ -147,7 +160,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -161,7 +174,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -175,7 +188,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -189,7 +202,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "4 checks"
       }
     },
@@ -203,7 +216,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -217,7 +230,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -231,7 +244,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -245,7 +258,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "8 checks"
       }
     },
@@ -259,7 +272,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "8 checks"
       }
     },
@@ -273,7 +286,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -286,8 +299,8 @@
       "providerConfigured": true,
       "missingEnvVars": [],
       "testResult": {
-        "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "passed": false,
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "7 checks"
       }
     },
@@ -301,7 +314,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "7 checks"
       }
     },
@@ -315,7 +328,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -331,7 +344,7 @@
       ],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -345,7 +358,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "6 checks"
       }
     },
@@ -359,7 +372,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "8 checks"
       }
     },
@@ -377,7 +390,7 @@
       ],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -391,7 +404,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "14 checks"
       }
     },
@@ -405,7 +418,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -419,7 +432,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "7 checks"
       }
     },
@@ -433,7 +446,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -450,7 +463,7 @@
       ],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -467,7 +480,7 @@
       ],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -481,7 +494,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -498,7 +511,7 @@
       ],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -512,7 +525,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "9 checks"
       }
     },
@@ -526,7 +539,7 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     },
@@ -540,9 +553,11 @@
       "missingEnvVars": [],
       "testResult": {
         "passed": true,
-        "lastRunAt": "2026-11-28T03:44:22.516Z",
+        "lastRunAt": "2026-11-28T12:22:26.956Z",
         "detail": "3 checks"
       }
     }
   ]
-}
+};
+
+export default featureVerificationReport;

@@ -10,6 +10,18 @@ export function isValidUserIdWithoutAt(raw) {
   return !val.includes('@') && /^[a-zA-Z0-9._-]{2,40}$/.test(val);
 }
 
+export function normalizePhoneDigits(raw) {
+  const val = String(raw || '').trim();
+  if (!val || val.includes('@') || /[a-zA-Z]/.test(val)) return '';
+  const digits = val.replace(/[^\d]/g, '');
+  if (digits.length < 7 || digits.length > 15) return '';
+  return digits;
+}
+
+export function isValidPhoneWithoutAt(raw) {
+  return Boolean(normalizePhoneDigits(raw));
+}
+
 export function formatGenderLabel(val) {
   switch (String(val || '').toLowerCase()) {
     case 'male':
@@ -153,6 +165,7 @@ export async function ensureUserProfile(user, extra = {}) {
         status: 'online',
         customStatus: String(extra.customStatus || 'Active on NEXORA').slice(0, 200),
         accountPrivacy: 'everyone',
+        onboardingCompleted: Boolean(fromSignup),
         followersCount: 0,
         followingCount: 0,
         postsCount: 0,
@@ -161,10 +174,6 @@ export async function ensureUserProfile(user, extra = {}) {
         updatedAt: serverTimestamp(),
       };
       await setDoc(userRef, publicProfile);
-      if (fromSignup) {
-        updateDoc(userRef, { onboardingCompleted: true, updatedAt: serverTimestamp() }).catch(() => {});
-        publicProfile.onboardingCompleted = true;
-      }
     } else {
       publicProfile = snap.data() || {};
       const legacyDisplay = String(
@@ -207,8 +216,24 @@ export async function ensureUserProfile(user, extra = {}) {
       updateDoc(userRef, patch).catch(() => {});
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, userPath);
-    return null;
+    handleFirestoreError(error, OperationType.WRITE, userPath, { silent: true });
+    isNewUserDoc = true;
+    publicProfile = {
+      id: user.uid,
+      username,
+      displayName,
+      initials,
+      avatar,
+      coverPhoto: '',
+      bio: String(extra.bio || 'Connect. Create. Share.').slice(0, 500),
+      website: sanitizeSafeUrl(extra.website || '').slice(0, 200),
+      locationLabel: String(extra.locationLabel || '').slice(0, 100),
+      interests: Array.isArray(extra.interests) ? extra.interests.slice(0, 20) : [],
+      status: 'online',
+      customStatus: String(extra.customStatus || 'Active on NEXORA').slice(0, 200),
+      accountPrivacy: 'everyone',
+      onboardingCompleted: Boolean(fromSignup),
+    };
   }
 
   // 2. Isolate PII under subcollection /users/{uid}/private/info
@@ -280,7 +305,11 @@ export async function ensureUserProfile(user, extra = {}) {
   let needsFirstLoginSetup = false;
   if (fromSignup || firestoreSetupDone || serverSetupDone || localSetupDone) {
     needsFirstLoginSetup = false;
-  } else if (isNewUserDoc || publicProfile?.onboardingCompleted === false) {
+  } else if (
+    isNewUserDoc ||
+    publicProfile?.onboardingCompleted === false ||
+    publicProfile?.onboardingCompleted !== true
+  ) {
     needsFirstLoginSetup = true;
   } else if (preSyncStatus && (!preSyncStatus.exists || preSyncStatus.setupCompleted === false)) {
     needsFirstLoginSetup = true;
@@ -338,6 +367,15 @@ export async function completeFirstLoginSetup(user, options = {}) {
     throw new Error('Name must be at least 2 characters.');
   }
 
+  const rawPhone = String(options.phoneNumber || '').trim();
+  if (rawPhone.includes('@')) {
+    throw new Error('Mobile number must not contain @.');
+  }
+  const cleanPhone = normalizePhoneDigits(rawPhone);
+  if (!cleanPhone) {
+    throw new Error('Enter a valid 7–15 digit mobile number without @.');
+  }
+
   const rawUserId = String(options.username || '').trim();
   if (rawUserId.includes('@')) {
     throw new Error('User ID must not contain @.');
@@ -357,7 +395,18 @@ export async function completeFirstLoginSetup(user, options = {}) {
     throw new Error('New password must be at least 6 characters, or leave blank to keep your current password.');
   }
 
-  // 1. Validate User ID uniqueness before applying any mutations
+  const cleanBio = String(options.bio || '').trim().slice(0, 500);
+  const cleanLocation = String(options.locationLabel || '').trim().slice(0, 100);
+  const cleanWebsite = options.website ? sanitizeSafeUrl(options.website).slice(0, 200) : '';
+  const cleanStatus = String(options.customStatus || '').trim().slice(0, 200);
+  const cleanPrivacy = ['everyone', 'requests_only', 'private'].includes(options.accountPrivacy)
+    ? options.accountPrivacy
+    : 'everyone';
+  const cleanInterests = Array.isArray(options.interests)
+    ? options.interests.map((t) => String(t || '').trim().slice(0, 40)).filter(Boolean).slice(0, 20)
+    : [];
+
+  // 1. Validate User ID and Mobile number uniqueness before applying any mutations
   if (typeof fetch === 'function' && typeof user.getIdToken === 'function') {
     const token = await user.getIdToken();
     const checkRes = await fetch('/api/auth/check-signup-identifiers', {
@@ -366,11 +415,11 @@ export async function completeFirstLoginSetup(user, options = {}) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ username: cleanUserId }),
+      body: JSON.stringify({ username: cleanUserId, phoneNumber: cleanPhone }),
     });
     const checkData = await checkRes.json().catch(() => ({}));
     if (!checkRes.ok) {
-      throw new Error(checkData?.error || 'This User ID is already taken. Choose another one.');
+      throw new Error(checkData?.error || 'This User ID or mobile number is already taken.');
     }
   }
 
@@ -387,26 +436,49 @@ export async function completeFirstLoginSetup(user, options = {}) {
     }
   }
 
-  // 3. Persist Name, User ID, Gender & completion flag
+  // 3. Persist Name, Mobile number (private + directory), User ID, Gender & Social details
   const initials = getInitials(cleanName);
   await updateProfile(user, { displayName: cleanName }).catch(() => {});
 
   const regRes = await syncAuthDirectoryEntry(user, {
     username: cleanUserId,
+    phoneNumber: cleanPhone,
     gender: cleanGender,
     setupCompleted: true,
   });
   if (!regRes.ok && regRes.status === 409) {
-    throw new Error(regRes.data?.error || 'This User ID is already taken. Choose another one.');
+    throw new Error(regRes.data?.error || 'This User ID or mobile number is already taken.');
   }
 
-  await updateDoc(userRef, {
+  try {
+    const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+    await setDoc(
+      privateRef,
+      {
+        phoneNumber: cleanPhone,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (privErr) {
+    console.warn('Non-fatal: could not sync private mobile number:', privErr);
+  }
+
+  const publicPatch = {
     displayName: cleanName,
     username: cleanUserId,
     initials,
+    accountPrivacy: cleanPrivacy,
     lastSeenMs: Date.now(),
     updatedAt: serverTimestamp(),
-  }).catch(() => {});
+  };
+  if (cleanBio) publicPatch.bio = cleanBio;
+  if (cleanLocation) publicPatch.locationLabel = cleanLocation;
+  if (cleanWebsite) publicPatch.website = cleanWebsite;
+  if (cleanStatus) publicPatch.customStatus = cleanStatus;
+  if (cleanInterests.length > 0) publicPatch.interests = cleanInterests;
+
+  await updateDoc(userRef, publicPatch).catch(() => {});
 
   // Best-effort write for extended fields (succeeds once updated firestore.rules are published)
   await updateDoc(userRef, {
@@ -421,9 +493,16 @@ export async function completeFirstLoginSetup(user, options = {}) {
     skipped: false,
     setupCompleted: true,
     displayName: cleanName,
+    phoneNumber: cleanPhone,
     username: cleanUserId,
     initials,
     gender: cleanGender,
+    accountPrivacy: cleanPrivacy,
+    ...(cleanBio ? { bio: cleanBio } : {}),
+    ...(cleanLocation ? { locationLabel: cleanLocation } : {}),
+    ...(cleanWebsite ? { website: cleanWebsite } : {}),
+    ...(cleanStatus ? { customStatus: cleanStatus } : {}),
+    ...(cleanInterests.length > 0 ? { interests: cleanInterests } : {}),
   };
 }
 
@@ -490,8 +569,23 @@ export async function updateUserProfile(uid, updates) {
 
     await updateDoc(doc(db, 'users', uid), payload);
 
+    const cleanPhone =
+      updates.phoneNumber !== undefined && String(updates.phoneNumber || '').trim()
+        ? normalizePhoneDigits(updates.phoneNumber)
+        : updates.phoneNumber === ''
+          ? ''
+          : undefined;
+
     if (cleanGender !== undefined) {
       updateDoc(doc(db, 'users', uid), { gender: cleanGender, updatedAt: serverTimestamp() }).catch(() => {});
+    }
+
+    if (cleanPhone) {
+      setDoc(
+        doc(db, 'users', uid, 'private', 'info'),
+        { phoneNumber: cleanPhone, updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch(() => {});
     }
 
     if (auth.currentUser && typeof fetch === 'function') {
@@ -506,6 +600,7 @@ export async function updateUserProfile(uid, updates) {
             },
             body: JSON.stringify({
               username,
+              ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
               ...(cleanGender !== undefined ? { gender: cleanGender } : {}),
             }),
           })
@@ -518,6 +613,7 @@ export async function updateUserProfile(uid, updates) {
       username,
       initials,
       accountPrivacy: privacy,
+      ...(cleanPhone ? { phoneNumber: cleanPhone } : {}),
       ...(cleanGender !== undefined ? { gender: cleanGender } : {}),
       ...(cleanWebsite !== undefined ? { website: cleanWebsite } : {}),
       ...(cleanLocation !== undefined ? { locationLabel: cleanLocation } : {}),

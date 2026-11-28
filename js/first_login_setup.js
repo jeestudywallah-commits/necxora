@@ -1,6 +1,7 @@
 import { auth } from './firebase.js';
 import {
   completeFirstLoginSetup,
+  isValidPhoneWithoutAt,
   isValidUserIdWithoutAt,
 } from './profile.js';
 import { notifyUser } from './notifications.js';
@@ -58,6 +59,7 @@ function bindListenersOnce() {
   const pwToggle = document.getElementById('first-setup-toggle-pw');
   const pwInput = document.getElementById('first-setup-password');
   const userIdInput = document.getElementById('first-setup-userid');
+  const phoneInput = document.getElementById('first-setup-phone');
 
   if (!form || !skipBtn) return;
   listenersBound = true;
@@ -79,22 +81,52 @@ function bindListenersOnce() {
     }
   });
 
+  phoneInput?.addEventListener('input', () => {
+    const val = phoneInput instanceof HTMLInputElement ? phoneInput.value.trim() : '';
+    if (val.includes('@')) {
+      setError('err-first-setup-phone', 'Mobile number must not contain @.');
+    } else {
+      setError('err-first-setup-phone', '');
+    }
+  });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     setFormAlert('');
     setError('err-first-setup-name', '');
+    setError('err-first-setup-phone', '');
     setError('err-first-setup-userid', '');
     setError('err-first-setup-gender', '');
     setError('err-first-setup-password', '');
 
     const displayName = document.getElementById('first-setup-name')?.value?.trim() || '';
+    const rawPhone = document.getElementById('first-setup-phone')?.value?.trim() || '';
     const rawUserId = document.getElementById('first-setup-userid')?.value?.trim() || '';
     const gender = document.getElementById('first-setup-gender')?.value?.trim() || '';
     const newPassword = document.getElementById('first-setup-password')?.value || '';
 
+    const locationLabel = document.getElementById('first-setup-location')?.value?.trim() || '';
+    const accountPrivacy = document.getElementById('first-setup-privacy')?.value?.trim() || 'everyone';
+    const customStatus = document.getElementById('first-setup-status')?.value?.trim() || '';
+    const website = document.getElementById('first-setup-website')?.value?.trim() || '';
+    const interestsRaw = document.getElementById('first-setup-interests')?.value || '';
+    const interests = interestsRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20);
+    const bio = document.getElementById('first-setup-bio')?.value?.trim() || '';
+
     let hasError = false;
     if (displayName.length < 2) {
       setError('err-first-setup-name', 'Name must be at least 2 characters.');
+      hasError = true;
+    }
+    if (rawPhone.includes('@')) {
+      setError('err-first-setup-phone', 'Mobile number must not contain @.');
+      hasError = true;
+    } else if (!isValidPhoneWithoutAt(rawPhone)) {
+      setError('err-first-setup-phone', 'Enter a valid 7–15 digit mobile number without @.');
       hasError = true;
     }
     if (rawUserId.includes('@')) {
@@ -125,9 +157,16 @@ function bindListenersOnce() {
       const result = await completeFirstLoginSetup(user, {
         skip: false,
         displayName,
+        phoneNumber: rawPhone,
         username: rawUserId,
         gender,
         newPassword,
+        locationLabel,
+        accountPrivacy,
+        customStatus,
+        website,
+        interests,
+        bio,
       });
       closeOverlay();
       notifyUser('Account setup saved! Welcome to NEXORA.', 'success');
@@ -136,13 +175,16 @@ function bindListenersOnce() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Could not save account setup. Please try again.';
-      if (message.toLowerCase().includes('user id')) {
+      const lower = message.toLowerCase();
+      if (lower.includes('mobile') || lower.includes('phone')) {
+        setError('err-first-setup-phone', message);
+      } else if (lower.includes('user id')) {
         setError('err-first-setup-userid', message);
-      } else if (message.toLowerCase().includes('password')) {
+      } else if (lower.includes('password')) {
         setError('err-first-setup-password', message);
-      } else if (message.toLowerCase().includes('gender')) {
+      } else if (lower.includes('gender')) {
         setError('err-first-setup-gender', message);
-      } else if (message.toLowerCase().includes('name')) {
+      } else if (lower.includes('name')) {
         setError('err-first-setup-name', message);
       } else {
         setFormAlert(message, true);
@@ -184,15 +226,23 @@ export function openFirstLoginSetupModal(fbUser, loadedProfile, onComplete) {
 
   setFormAlert('');
   setError('err-first-setup-name', '');
+  setError('err-first-setup-phone', '');
   setError('err-first-setup-userid', '');
   setError('err-first-setup-gender', '');
   setError('err-first-setup-password', '');
   setBusy(false);
 
   const nameEl = document.getElementById('first-setup-name');
+  const phoneEl = document.getElementById('first-setup-phone');
   const userIdEl = document.getElementById('first-setup-userid');
   const genderEl = document.getElementById('first-setup-gender');
   const pwEl = document.getElementById('first-setup-password');
+  const locationEl = document.getElementById('first-setup-location');
+  const privacyEl = document.getElementById('first-setup-privacy');
+  const statusEl = document.getElementById('first-setup-status');
+  const websiteEl = document.getElementById('first-setup-website');
+  const interestsEl = document.getElementById('first-setup-interests');
+  const bioEl = document.getElementById('first-setup-bio');
 
   if (nameEl instanceof HTMLInputElement) {
     const prefilledName =
@@ -203,6 +253,10 @@ export function openFirstLoginSetupModal(fbUser, loadedProfile, onComplete) {
         ? loadedProfile.displayName
         : '');
     nameEl.value = prefilledName;
+  }
+
+  if (phoneEl instanceof HTMLInputElement) {
+    phoneEl.value = loadedProfile?.phoneNumber || fbUser?.phoneNumber || '';
   }
 
   if (userIdEl instanceof HTMLInputElement) {
@@ -222,6 +276,34 @@ export function openFirstLoginSetupModal(fbUser, loadedProfile, onComplete) {
   if (pwEl instanceof HTMLInputElement) {
     pwEl.value = '';
     pwEl.type = 'password';
+  }
+
+  if (locationEl instanceof HTMLInputElement) {
+    locationEl.value = loadedProfile?.locationLabel || '';
+  }
+
+  if (privacyEl instanceof HTMLSelectElement) {
+    privacyEl.value = loadedProfile?.accountPrivacy || 'everyone';
+  }
+
+  if (statusEl instanceof HTMLInputElement) {
+    statusEl.value = loadedProfile?.customStatus && loadedProfile.customStatus !== 'Active on NEXORA'
+      ? loadedProfile.customStatus
+      : '';
+  }
+
+  if (websiteEl instanceof HTMLInputElement) {
+    websiteEl.value = loadedProfile?.website || '';
+  }
+
+  if (interestsEl instanceof HTMLInputElement) {
+    interestsEl.value = Array.isArray(loadedProfile?.interests) ? loadedProfile.interests.join(', ') : '';
+  }
+
+  if (bioEl instanceof HTMLTextAreaElement) {
+    bioEl.value = loadedProfile?.bio && loadedProfile.bio !== 'Connect. Create. Share.'
+      ? loadedProfile.bio
+      : '';
   }
 
   overlay.hidden = false;

@@ -1,10 +1,10 @@
 # NEXORA Feature Verification Report
 
-- **Generated At:** 2026-11-28T03:44:22.516Z
-- **Overall Verification:** PASS
+- **Generated At:** 2026-11-28T12:22:26.956Z
+- **Overall Verification:** FAIL
 - **TypeScript Check (`npm run lint`):** PASS
 - **ESLint Security Rules (`npx eslint .`):** PASS
-- **Test Suite:** 74/74 passing (0 failed)
+- **Test Suite:** 73/74 passing (1 failed)
 - **Registry Summary:** 29 registered features (24 implemented & verified, 5 blocked on external provider credentials)
 
 ## Feature Matrix
@@ -22,7 +22,7 @@
 | NX-FEED-02 | Posts Composer (Text, Multi-Image, Video, Audience, Product Tags) | Social | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (8 checks) |
 | NX-FEED-03 | Likes, Nested Comments, Reactions, Repost & Bookmarks | Social | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (8 checks) |
 | NX-DISC-01 | Unified Explore, Search Suggestions & Recent Searches | Discovery | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (3 checks) |
-| NX-MSG-01 | 3-Zone Direct & Group Messaging Workspace | Communication | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (7 checks) |
+| NX-MSG-01 | 3-Zone Direct & Group Messaging Workspace | Communication | ENABLED | IMPLEMENTED_AND_VERIFIED | None | FAIL (7 checks) |
 | NX-MSG-02 | Real-Time WebSockets, Presence, Typing & Read Receipts | Communication | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (7 checks) |
 | NX-MSG-03 | Offline Outbox & Reconnection Catchup Sync | Communication | ENABLED | IMPLEMENTED_AND_VERIFIED | None | PASS (3 checks) |
 | NX-MSG-04 | Multi-Node Redis Pub/Sub Fanout Adapter | Communication | REQUIRES_CONFIGURATION | BLOCKED_EXTERNAL_DEPENDENCY | REDIS_URL | PASS (3 checks) |

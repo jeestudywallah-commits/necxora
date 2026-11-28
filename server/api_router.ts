@@ -27,11 +27,9 @@ import {
   upsertAuthDirectoryEntry,
 } from './auth_directory.ts';
 import { importFirebaseUsersList, syncAllFirebaseUsers } from './firebase_sync.ts';
+import { loadFirebaseConfigFromDisk } from './js_store_io.ts';
 
-const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-const firebaseConfig = fs.existsSync(firebaseConfigPath)
-  ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'))
-  : {};
+const firebaseConfig = loadFirebaseConfigFromDisk();
 
 interface EmailOtpEntry {
   code: string;

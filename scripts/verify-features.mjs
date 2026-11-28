@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NEXORA_FEATURE_REGISTRY } from '../shared/featureRegistry.ts';
 import { evaluateFeatureRegistry } from '../server/v1/features_router.ts';
+import { writeJsStore } from '../server/js_store_io.ts';
 
 const ROOT = process.cwd();
 const REPORTS_DIR = path.resolve(ROOT, 'reports');
@@ -102,8 +103,9 @@ async function main() {
   const generatedAt = new Date().toISOString();
   const overallPassed = tscRes.ok && eslintRes.ok && fileErrors.length === 0 && failedTests === 0;
 
-  // Write preliminary JSON first so evaluateFeatureRegistry() picks up fresh resultsByTestFile
-  const jsonPath = path.resolve(REPORTS_DIR, 'feature-verification.json');
+  // Write preliminary JS report first so evaluateFeatureRegistry() picks up fresh resultsByTestFile
+  const reportJsPath = path.resolve(REPORTS_DIR, 'feature-verification.js');
+  const legacyJsonPath = path.resolve(REPORTS_DIR, 'feature-verification.json');
   const prelimPayload = {
     generatedAt,
     passed: overallPassed,
@@ -114,10 +116,10 @@ async function main() {
     failedTests,
     resultsByTestFile,
   };
-  fs.writeFileSync(jsonPath, JSON.stringify(prelimPayload, null, 2));
+  writeJsStore(reportJsPath, prelimPayload, { mode: 0o644, namedExport: 'featureVerificationReport' });
 
   const evaluated = evaluateFeatureRegistry(true);
-  const fullJsonPayload = {
+  const fullPayload = {
     ...prelimPayload,
     adapterStatus: evaluated.adapterStatus,
     features: evaluated.features.map((f) => ({
@@ -131,7 +133,10 @@ async function main() {
       testResult: f.testResult || null,
     })),
   };
-  fs.writeFileSync(jsonPath, JSON.stringify(fullJsonPayload, null, 2));
+  writeJsStore(reportJsPath, fullPayload, { mode: 0o644, namedExport: 'featureVerificationReport' });
+  if (fs.existsSync(legacyJsonPath)) {
+    fs.unlinkSync(legacyJsonPath);
+  }
 
   console.log('4/4 Writing /reports/NEXORA_FEATURE_VERIFICATION.md...');
   const verifiedCount = evaluated.features.filter((f) => f.effectiveStatus === 'IMPLEMENTED_AND_VERIFIED').length;
@@ -172,7 +177,7 @@ async function main() {
   }
 
   fs.writeFileSync(path.resolve(REPORTS_DIR, 'NEXORA_FEATURE_VERIFICATION.md'), mdLines.join('\n'));
-  console.log(`Verification report written to reports/feature-verification.json and reports/NEXORA_FEATURE_VERIFICATION.md.`);
+  console.log(`Verification report written to reports/feature-verification.js and reports/NEXORA_FEATURE_VERIFICATION.md.`);
 
   if (!overallPassed) {
     process.exitCode = 1;

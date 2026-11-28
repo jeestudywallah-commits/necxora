@@ -3889,6 +3889,7 @@ let pendingStoryStudioDataUrl = '';
                           </label>
                           <label><span class="member-sub">Interests (comma-separated)</span><input type="text" id="nx-set-interests" class="input" value="${escapeHtml((profile.interests || []).join(', '))}" placeholder="design, photography, audio, startups" /></label>
                         </div>
+                        <label><span class="member-sub">Mobile Number (without @)</span><input type="tel" id="nx-set-phone" class="input" value="${escapeHtml(profile.phoneNumber || '')}" placeholder="e.g. 9876543210" maxlength="20" /></label>
                         <label><span class="member-sub">Bio</span><textarea id="nx-set-bio" class="textarea" rows="3">${escapeHtml(profile.bio)}</textarea></label>
                         <div><button type="submit" class="nx-btn-grad">Save Account Center</button></div>
                       </form>
@@ -4064,18 +4065,18 @@ let pendingStoryStudioDataUrl = '';
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                     <div>
                       <strong>Sync Existing Firebase Users</strong>
-                      <div class="member-sub" style="white-space:normal;">Pull existing users from your Firebase Auth / Firestore / Realtime DB or import a Firebase Auth JSON export so they can sign in with User ID, Mobile, Email, or Google.</div>
+                      <div class="member-sub" style="white-space:normal;">Pull existing users from your Firebase Auth / Firestore / Realtime DB or import a JavaScript/JSON user list so they can sign in with User ID, Mobile, Email, or Google.</div>
                     </div>
                     <button type="button" class="nx-btn-grad" data-nx-act="admin-sync-firebase-users">Sync from Firebase</button>
                   </div>
                   <div style="display:grid;gap:8px;">
-                    <textarea id="nx-admin-import-fb-json" class="textarea" rows="3" placeholder='Optional: paste JSON from "firebase auth:export users.json --format=json" (or array of { uid, email, displayName, username, phoneNumber })'></textarea>
+                    <textarea id="nx-admin-import-fb-json" class="textarea" rows="3" placeholder='Optional: paste JavaScript module (export default [...]) or array of { uid, email, displayName, username, phoneNumber }'></textarea>
                     <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
                       <label class="nx-btn-soft" style="cursor:pointer;display:inline-flex;align-items:center;">
-                        <span>Load JSON File</span>
-                        <input type="file" id="nx-admin-import-fb-file" accept=".json,application/json" hidden />
+                        <span>Load JS / JSON File</span>
+                        <input type="file" id="nx-admin-import-fb-file" accept=".js,.mjs,.json,application/javascript,application/json" hidden />
                       </label>
-                      <button type="button" class="nx-btn-soft" data-nx-act="admin-import-firebase-users">Import JSON Users</button>
+                      <button type="button" class="nx-btn-soft" data-nx-act="admin-import-firebase-users">Import Users</button>
                     </div>
                   </div>
                 </div>
@@ -5888,14 +5889,21 @@ let pendingStoryStudioDataUrl = '';
           if (!isCurrentUserAdmin || !currentUser) break;
           const rawText = document.getElementById('nx-admin-import-fb-json')?.value?.trim() || '';
           if (!rawText) {
-            showToast('Paste a Firebase users JSON export or load a JSON file first.', 'error');
+            showToast('Paste a JavaScript/JSON user export or load a file first.', 'error');
             break;
           }
+          let cleaned = rawText
+            .replace(/^(?:\s*\/\/[^\r\n]*\r?\n)+/, '')
+            .replace(/\s*export\s+default\s+[a-zA-Z_$][\w$]*\s*;?\s*$/, '')
+            .replace(/^export\s+default\s+/i, '')
+            .replace(/^(?:export\s+)?(?:const|let|var)\s+[a-zA-Z_$][\w$]*\s*=\s*/i, '')
+            .trim();
+          if (cleaned.endsWith(';')) cleaned = cleaned.slice(0, -1).trim();
           let parsed;
           try {
-            parsed = JSON.parse(rawText);
+            parsed = JSON.parse(cleaned);
           } catch {
-            showToast('Invalid JSON format. Check your Firebase users export.', 'error');
+            showToast('Could not parse user list. Provide valid JSON or an ES module exporting a user array/object.', 'error');
             break;
           }
           const impRes = await importFirebaseUsersFromJson(currentUser, parsed);
@@ -6335,11 +6343,22 @@ let pendingStoryStudioDataUrl = '';
           .map((s) => s.trim())
           .filter(Boolean)
           .slice(0, 20);
+        const phoneNumber = !isInline
+          ? document.getElementById('nx-set-phone')?.value?.trim() || ''
+          : profile.phoneNumber || '';
+        if (!isInline && phoneNumber) {
+          const phoneDigits = phoneNumber.replace(/[^\d]/g, '');
+          if (phoneNumber.includes('@') || /[a-zA-Z]/.test(phoneNumber) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+            showToast('Enter a valid 7–15 digit mobile number without @.', 'error');
+            return;
+          }
+        }
         const bio = document.getElementById(isInline ? 'nx-prof-bio' : 'nx-set-bio')?.value?.trim() || '';
         const updated = await updateUserProfile(currentUser.uid, {
           ...profile,
           displayName,
           username,
+          ...(phoneNumber ? { phoneNumber } : {}),
           customStatus,
           accountPrivacy,
           gender,
@@ -6349,7 +6368,16 @@ let pendingStoryStudioDataUrl = '';
           bio,
         });
         if (updated) {
-          Object.assign(profile, { ...updated, customStatus, bio, gender, locationLabel, website, interests });
+          Object.assign(profile, {
+            ...updated,
+            customStatus,
+            bio,
+            gender,
+            locationLabel,
+            website,
+            interests,
+            ...(phoneNumber ? { phoneNumber } : {}),
+          });
           profileEditing = false;
           showToast('Profile saved', 'success');
           render();
