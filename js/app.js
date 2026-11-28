@@ -22,6 +22,7 @@ import {
   deleteCurrentAccount,
 } from './session.js';
 import { updateUserProfile, getInitials, sanitizeHandle, renderUserAvatarHtml } from './profile.js';
+import { openFirstLoginSetupModal } from './first_login_setup.js';
 import {
   canOpenDmWithUser,
   detectScreenShareSupport,
@@ -197,6 +198,7 @@ let profile = {
   customStatus: '',
   bio: '',
   accountPrivacy: 'everyone',
+  gender: '',
   verified: false,
   suspended: false,
   followersCount: 0,
@@ -870,13 +872,15 @@ function subscribeDirectoryUsers() {
     (snap) => {
       const list = [];
       snap.forEach((docSnap) => {
-        const d = docSnap.data();
+        const d = docSnap.data() || {};
+        const displayName = d.displayName || d.name || d.fullName || 'Member';
+        const username = d.username || d.userId || d.handle || 'member';
         const userObj = {
           id: docSnap.id,
-          displayName: d.displayName || 'Member',
-          username: d.username || 'member',
-          initials: d.initials || getInitials(d.displayName || 'MB'),
-          avatar: d.avatar || '',
+          displayName,
+          username,
+          initials: d.initials || getInitials(displayName || 'MB'),
+          avatar: d.avatar || d.photoURL || d.photoUrl || '',
           coverPhoto: d.coverPhoto || '',
           bio: d.bio || '',
           status: d.status || 'online',
@@ -939,13 +943,14 @@ async function ensureUsersInDirectory(uids = []) {
       const fetchPromise = getDoc(doc(db, 'users', uid))
         .then((snap) => {
           if (!snap.exists()) return;
-          const d = snap.data();
+          const d = snap.data() || {};
+          const displayName = d.displayName || d.name || d.fullName || 'Member';
           directoryMap.set(snap.id, {
             id: snap.id,
-            displayName: d.displayName || 'Member',
-            username: d.username || 'member',
-            initials: d.initials || getInitials(d.displayName || 'MB'),
-            avatar: d.avatar || '',
+            displayName,
+            username: d.username || d.userId || d.handle || 'member',
+            initials: d.initials || getInitials(displayName || 'MB'),
+            avatar: d.avatar || d.photoURL || d.photoUrl || '',
             coverPhoto: d.coverPhoto || '',
             bio: d.bio || '',
             status: d.status || 'offline',
@@ -999,6 +1004,7 @@ function subscribeOwnProfile(uid) {
         status: d.status || profile.status || 'online',
         customStatus: typeof d.customStatus === 'string' ? d.customStatus : profile.customStatus || '',
         accountPrivacy: d.accountPrivacy || profile.accountPrivacy || 'everyone',
+        gender: typeof d.gender === 'string' ? d.gender : profile.gender || '',
         verified: Boolean(d.verified),
         suspended: Boolean(d.suspended),
         followersCount: Math.max(0, Number(d.followersCount ?? profile.followersCount ?? 0)),
@@ -1899,6 +1905,7 @@ async function initWorkspaceForUser(fbUser, loadedProfile) {
     customStatus: loadedProfile?.customStatus || '',
     bio: loadedProfile?.bio || '',
     accountPrivacy: loadedProfile?.accountPrivacy || 'everyone',
+    gender: loadedProfile?.gender || '',
     verified: Boolean(loadedProfile?.verified),
     suspended: Boolean(loadedProfile?.suspended),
     followersCount: Math.max(0, Number(loadedProfile?.followersCount || 0)),
@@ -1996,6 +2003,26 @@ async function initWorkspaceForUser(fbUser, loadedProfile) {
   if (shell) shell.hidden = false;
   const gate = document.getElementById('auth-loading-gate');
   if (gate) gate.hidden = true;
+
+  if (loadedProfile?.needsFirstLoginSetup) {
+    openFirstLoginSetupModal(fbUser, loadedProfile, (result) => {
+      if (result && !result.skipped) {
+        Object.assign(profile, {
+          displayName: result.displayName || profile.displayName,
+          username: result.username || profile.username,
+          initials: result.initials || profile.initials,
+          gender: result.gender || profile.gender,
+        });
+        directoryMap.set(fbUser.uid, { ...profile, roleId: 'role-owner' });
+        rebuildMembersList();
+        syncUnifiedHeaderBadges();
+        renderRail();
+        renderSidebar();
+        if (socialModule) socialModule.render();
+        notifyInboxBridge();
+      }
+    });
+  }
 }
 
 /* ---------- RENDER FUNCTIONS ---------- */

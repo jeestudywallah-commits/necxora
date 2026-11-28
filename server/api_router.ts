@@ -19,6 +19,14 @@ import { mountMediaRoutes } from './media_router.ts';
 import { mountDiscoveryRoutes } from './discovery_router.ts';
 import { mountV1ApiRoutes } from './v1/router.ts';
 import type { AuthedRequest, VerifiedUser } from './v1/context.ts';
+import {
+  checkSignupIdentifierAvailability,
+  countAuthDirectoryEntries,
+  findAuthEmailByIdentifier,
+  getAuthDirectoryStatus,
+  upsertAuthDirectoryEntry,
+} from './auth_directory.ts';
+import { importFirebaseUsersList, syncAllFirebaseUsers } from './firebase_sync.ts';
 
 const firebaseConfigPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 const firebaseConfig = fs.existsSync(firebaseConfigPath)
@@ -34,7 +42,11 @@ interface EmailOtpEntry {
 const emailOtpStore = new Map<string, EmailOtpEntry>();
 const EPHEMERAL_SERVER_SECRET = crypto.randomBytes(32).toString('hex');
 const SERVER_SECRET = process.env.SESSION_SECRET || EPHEMERAL_SERVER_SECRET;
-const ADMIN_EMAILS = new Set(['kj74647688@gmail.com', 'shrevansh7@gmail.com']);
+const ADMIN_EMAILS = new Set([
+  'kj74647688@gmail.com',
+  'shrevansh7@gmail.com',
+  'jeestudywallah@gmail.com',
+]);
 const rateBuckets = new Map<string, number[]>();
 
 function isAdminUserServer(user: any): boolean {
@@ -173,6 +185,204 @@ export function mountNexoraApiRoutes(
       return;
     }
     res.json({ allowed: true });
+  });
+
+  app.post('/api/auth/check-signup-identifiers', async (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 64) : '';
+    const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim().slice(0, 32) : '';
+    const ip = String(req.socket?.remoteAddress || 'local');
+    const rate = checkRateLimit(`signup-check:${ip}`, 20, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      res.status(429).json({
+        ok: false,
+        error: `Too many requests. Please wait ${rate.retryAfterSec}s before retrying.`,
+      });
+      return;
+    }
+    const verified = await verifyOptionalBearer(req as AuthedRequest);
+    const result = checkSignupIdentifierAvailability({
+      username,
+      phoneNumber,
+      excludeUid: verified?.uid,
+    });
+    if (!result.ok) {
+      res.status(409).json(result);
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/setup-status', async (req: Request, res: Response) => {
+    const verified = await requireVerifiedBearer(req as AuthedRequest, res);
+    if (!verified) return;
+    res.json({ ok: true, ...getAuthDirectoryStatus(verified.uid) });
+  });
+
+  app.post('/api/auth/register-identifier', async (req: Request, res: Response) => {
+    const verified = await requireVerifiedBearer(req as AuthedRequest, res);
+    if (!verified) return;
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 64) : undefined;
+    const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim().slice(0, 32) : undefined;
+    const gender = typeof body.gender === 'string' ? body.gender.trim().slice(0, 32) : undefined;
+    const setupCompleted = typeof body.setupCompleted === 'boolean' ? body.setupCompleted : undefined;
+    const authEmail = String(verified.email || '').trim().toLowerCase();
+
+    if (!authEmail) {
+      res.status(400).json({ ok: false, error: 'Account email identity is missing.' });
+      return;
+    }
+
+    const result = upsertAuthDirectoryEntry({
+      uid: verified.uid,
+      authEmail,
+      username,
+      phoneNumber,
+      gender,
+      setupCompleted,
+    });
+    if (!result.ok) {
+      res.status(409).json(result);
+      return;
+    }
+    res.json({
+      ok: true,
+      setupCompleted: Boolean(result.record?.setupCompleted),
+      gender: result.record?.gender || '',
+      username: result.record?.usernameLower || '',
+    });
+  });
+
+  app.get('/api/auth/firebase-users/status', async (req: Request, res: Response) => {
+    const verified = await requireVerifiedBearer(req as AuthedRequest, res);
+    if (!verified) return;
+    if (!isAdminUserServer(verified)) {
+      res.status(403).json({ ok: false, error: 'Administrator permission required.' });
+      return;
+    }
+    res.json({ ok: true, directoryCount: countAuthDirectoryEntries() });
+  });
+
+  app.post('/api/auth/sync-firebase-users', async (req: Request, res: Response) => {
+    const verified = await requireVerifiedBearer(req as AuthedRequest, res);
+    if (!verified) return;
+    if (!isAdminUserServer(verified)) {
+      res.status(403).json({ ok: false, error: 'Administrator permission required.' });
+      return;
+    }
+    const rate = checkRateLimit(`fb-sync:${verified.uid}`, 10, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      res.status(429).json({ ok: false, error: `Too many sync requests. Wait ${rate.retryAfterSec}s.` });
+      return;
+    }
+    const result = await syncAllFirebaseUsers({ callerToken: verified.idToken });
+    if (!result.ok) {
+      res.status(result.needsIamGrant ? 403 : 500).json({
+        ...result,
+        directoryCount: countAuthDirectoryEntries(),
+      });
+      return;
+    }
+    res.json({
+      ...result,
+      directoryCount: countAuthDirectoryEntries(),
+    });
+  });
+
+  app.post('/api/auth/import-firebase-users', async (req: Request, res: Response) => {
+    const verified = await requireVerifiedBearer(req as AuthedRequest, res);
+    if (!verified) return;
+    if (!isAdminUserServer(verified)) {
+      res.status(403).json({ ok: false, error: 'Administrator permission required.' });
+      return;
+    }
+    const rate = checkRateLimit(`fb-import:${verified.uid}`, 10, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      res.status(429).json({ ok: false, error: `Too many import requests. Wait ${rate.retryAfterSec}s.` });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const payload = Array.isArray(body) ? body : body.users ?? body;
+    const result = await importFirebaseUsersList(payload);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    res.json({
+      ...result,
+      directoryCount: countAuthDirectoryEntries(),
+    });
+  });
+
+  app.post('/api/auth/password-login', async (req: Request, res: Response) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!identifier || identifier.length > 200 || !password || password.length > 256) {
+      res.status(400).json({ ok: false, error: 'Enter your User ID, Email ID, or Mobile number and password.' });
+      return;
+    }
+
+    const ip = String(req.socket?.remoteAddress || 'local');
+    const rate = checkRateLimit(`pw-login:${ip}:${identifier.toLowerCase().slice(0, 48)}`, 10, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      res.status(429).json({
+        ok: false,
+        error: `Too many sign-in attempts. Please wait ${rate.retryAfterSec}s before trying again.`,
+      });
+      return;
+    }
+
+    const resolvedEmail = findAuthEmailByIdentifier(identifier);
+    if (!resolvedEmail || !firebaseConfig.apiKey) {
+      res.status(401).json({
+        ok: false,
+        error: 'Incorrect User ID, Email ID, Mobile number, or password.',
+      });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: resolvedEmail,
+            password,
+            returnSecureToken: true,
+          }),
+        }
+      );
+
+      if (!verifyRes.ok) {
+        const errPayload: any = await verifyRes.json().catch(() => ({}));
+        const code = String(errPayload?.error?.message || '');
+        if (code.includes('TOO_MANY_ATTEMPTS')) {
+          res.status(429).json({
+            ok: false,
+            error: 'Site is busy right now. Please wait a moment and try again.',
+          });
+          return;
+        }
+        res.status(401).json({
+          ok: false,
+          error: 'Incorrect User ID, Email ID, Mobile number, or password.',
+        });
+        return;
+      }
+
+      res.json({ ok: true, authEmail: resolvedEmail });
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: 'Site is busy right now. Please try again in a moment.',
+      });
+    }
   });
 
   app.post('/api/auth/verify-session', async (req: Request, res: Response) => {
@@ -495,4 +705,13 @@ export function mountNexoraApiRoutes(
     isAdminUserServer,
     wsBroadcastRef: options?.wsBroadcastRef,
   });
+
+  // Best-effort initial sync of existing Firebase Auth / Firestore users into directory on startup
+  syncAllFirebaseUsers()
+    .then((res) => {
+      if (res.ok && res.authUsersCount > 0) {
+        console.info(`Firebase startup sync: ${res.authUsersCount} Auth user(s), ${res.directorySyncedCount} directory entries.`);
+      }
+    })
+    .catch(() => {});
 }

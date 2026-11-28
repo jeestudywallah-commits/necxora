@@ -27,7 +27,7 @@ service cloud.firestore {
 
     function isPrimaryAdminToken() {
       return isSignedIn()
-        && request.auth.token.email in ['kj74647688@gmail.com', 'shrevansh7@gmail.com']
+        && request.auth.token.email in ['kj74647688@gmail.com', 'shrevansh7@gmail.com', 'jeestudywallah@gmail.com']
         && request.auth.token.email_verified == true;
     }
 
@@ -104,6 +104,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'username', 'displayName', 'initials', 'avatar', 'coverPhoto',
           'bio', 'website', 'locationLabel', 'interests', 'status', 'customStatus', 'accountPrivacy',
+          'gender', 'onboardingCompleted',
           'followersCount', 'followingCount', 'postsCount',
           'lastSeenMs', 'suspended', 'verified', 'deactivated', 'createdAt', 'updatedAt'
         ])
@@ -119,6 +120,8 @@ service cloud.firestore {
         && (!('interests' in data) || (data.interests is list && data.interests.size() <= 20 && (data.interests.size() == 0 || data.interests[0] is string)))
         && (!('customStatus' in data) || (data.customStatus is string && data.customStatus.size() <= 200))
         && (!('accountPrivacy' in data) || data.accountPrivacy in ['everyone', 'requests_only', 'private'])
+        && (!('gender' in data) || data.gender in ['', 'male', 'female', 'non_binary', 'other', 'prefer_not_to_say'])
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
         && (!('followersCount' in data) || (data.followersCount is number && data.followersCount >= 0))
         && (!('followingCount' in data) || (data.followingCount is number && data.followingCount >= 0))
         && (!('postsCount' in data) || (data.postsCount is number && data.postsCount >= 0))
@@ -965,7 +968,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'initials', 'avatar', 'coverPhoto', 'bio', 'website', 'locationLabel', 'interests', 'status', 'customStatus', 'accountPrivacy', 'followersCount', 'followingCount', 'postsCount', 'lastSeenMs', 'deactivated', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'initials', 'avatar', 'coverPhoto', 'bio', 'website', 'locationLabel', 'interests', 'status', 'customStatus', 'accountPrivacy', 'gender', 'onboardingCompleted', 'followersCount', 'followingCount', 'postsCount', 'lastSeenMs', 'deactivated', 'updatedAt'])) ||
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['suspended', 'verified', 'status', 'updatedAt'])) ||
           (
             userId != request.auth.uid

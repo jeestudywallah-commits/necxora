@@ -17,7 +17,9 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase.js';
 import { formatFriendlyError } from './notifications.js';
 import {
   getInitials,
+  importFirebaseUsersFromJson,
   renderUserAvatarHtml,
+  syncFirebaseUsersFromServer,
   updateUserProfile,
 } from './profile.js';
 import {
@@ -3427,8 +3429,9 @@ let pendingStoryStudioDataUrl = '';
               <div class="member-sub">@${escapeHtml(targetUser.username)} · ${escapeHtml(targetUser.customStatus || 'Connect. Create. Share.')}</div>
               <p style="margin:8px 0 0;font-size:0.9rem;line-height:1.5;">${escapeHtml(targetUser.bio || 'Member of the NEXORA ecosystem.')}</p>
               ${
-                targetUser.locationLabel || targetUser.website
+                targetUser.locationLabel || targetUser.website || targetUser.gender
                   ? `<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:0.82rem;" class="member-sub">
+                      ${targetUser.gender ? `<span>Gender: ${escapeHtml(targetUser.gender === 'non_binary' ? 'Non-binary' : targetUser.gender === 'prefer_not_to_say' ? 'Prefer not to say' : targetUser.gender.charAt(0).toUpperCase() + targetUser.gender.slice(1))}</span>` : ''}
                       ${targetUser.locationLabel ? `<span>${svgIcon('mapPin', 12)} ${escapeHtml(targetUser.locationLabel)}</span>` : ''}
                       ${
                         targetUser.website && sanitizeSafeUrl(targetUser.website)
@@ -3495,7 +3498,19 @@ let pendingStoryStudioDataUrl = '';
                       <label><span class="member-sub">Location</span><input type="text" id="nx-prof-location" class="input" value="${escapeHtml(profile.locationLabel || '')}" placeholder="City or region" /></label>
                       <label><span class="member-sub">Website</span><input type="url" id="nx-prof-website" class="input" value="${escapeHtml(profile.website || '')}" placeholder="https://example.com" /></label>
                     </div>
-                    <label><span class="member-sub">Interests (comma-separated)</span><input type="text" id="nx-prof-interests" class="input" value="${escapeHtml((profile.interests || []).join(', '))}" placeholder="design, photography, audio, startups" /></label>
+                    <div class="nx-two-col-grid">
+                      <label><span class="member-sub">Gender</span>
+                        <select id="nx-prof-gender" class="select">
+                          <option value="" ${!profile.gender ? 'selected' : ''}>Not specified</option>
+                          <option value="male" ${profile.gender === 'male' ? 'selected' : ''}>Male</option>
+                          <option value="female" ${profile.gender === 'female' ? 'selected' : ''}>Female</option>
+                          <option value="non_binary" ${profile.gender === 'non_binary' ? 'selected' : ''}>Non-binary</option>
+                          <option value="other" ${profile.gender === 'other' ? 'selected' : ''}>Other</option>
+                          <option value="prefer_not_to_say" ${profile.gender === 'prefer_not_to_say' ? 'selected' : ''}>Prefer not to say</option>
+                        </select>
+                      </label>
+                      <label><span class="member-sub">Interests (comma-separated)</span><input type="text" id="nx-prof-interests" class="input" value="${escapeHtml((profile.interests || []).join(', '))}" placeholder="design, photography, audio, startups" /></label>
+                    </div>
                     <label><span class="member-sub">Bio</span><textarea id="nx-prof-bio" class="textarea" rows="2">${escapeHtml(profile.bio)}</textarea></label>
                     <div><button type="submit" class="nx-btn-grad">Save Profile Changes</button></div>
                   </form>`
@@ -3861,7 +3876,19 @@ let pendingStoryStudioDataUrl = '';
                           <label><span class="member-sub">Location</span><input type="text" id="nx-set-location" class="input" value="${escapeHtml(profile.locationLabel || '')}" placeholder="City or region" /></label>
                           <label><span class="member-sub">Website</span><input type="url" id="nx-set-website" class="input" value="${escapeHtml(profile.website || '')}" placeholder="https://example.com" /></label>
                         </div>
-                        <label><span class="member-sub">Interests (comma-separated)</span><input type="text" id="nx-set-interests" class="input" value="${escapeHtml((profile.interests || []).join(', '))}" placeholder="design, photography, audio, startups" /></label>
+                        <div class="nx-two-col-grid">
+                          <label><span class="member-sub">Gender</span>
+                            <select id="nx-set-gender" class="select">
+                              <option value="" ${!profile.gender ? 'selected' : ''}>Not specified</option>
+                              <option value="male" ${profile.gender === 'male' ? 'selected' : ''}>Male</option>
+                              <option value="female" ${profile.gender === 'female' ? 'selected' : ''}>Female</option>
+                              <option value="non_binary" ${profile.gender === 'non_binary' ? 'selected' : ''}>Non-binary</option>
+                              <option value="other" ${profile.gender === 'other' ? 'selected' : ''}>Other</option>
+                              <option value="prefer_not_to_say" ${profile.gender === 'prefer_not_to_say' ? 'selected' : ''}>Prefer not to say</option>
+                            </select>
+                          </label>
+                          <label><span class="member-sub">Interests (comma-separated)</span><input type="text" id="nx-set-interests" class="input" value="${escapeHtml((profile.interests || []).join(', '))}" placeholder="design, photography, audio, startups" /></label>
+                        </div>
                         <label><span class="member-sub">Bio</span><textarea id="nx-set-bio" class="textarea" rows="3">${escapeHtml(profile.bio)}</textarea></label>
                         <div><button type="submit" class="nx-btn-grad">Save Account Center</button></div>
                       </form>
@@ -4032,7 +4059,27 @@ let pendingStoryStudioDataUrl = '';
             adminTab === 'templates'
               ? templateStudio.renderAdminTemplatesTabHtml()
               : adminTab === 'users'
-              ? (state.directoryUsers || [])
+              ? `
+                <div style="display:grid;gap:10px;padding:12px;border:1px solid var(--nx-border);border-radius:12px;background:var(--nx-bg-secondary);">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <strong>Sync Existing Firebase Users</strong>
+                      <div class="member-sub" style="white-space:normal;">Pull existing users from your Firebase Auth / Firestore / Realtime DB or import a Firebase Auth JSON export so they can sign in with User ID, Mobile, Email, or Google.</div>
+                    </div>
+                    <button type="button" class="nx-btn-grad" data-nx-act="admin-sync-firebase-users">Sync from Firebase</button>
+                  </div>
+                  <div style="display:grid;gap:8px;">
+                    <textarea id="nx-admin-import-fb-json" class="textarea" rows="3" placeholder='Optional: paste JSON from "firebase auth:export users.json --format=json" (or array of { uid, email, displayName, username, phoneNumber })'></textarea>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+                      <label class="nx-btn-soft" style="cursor:pointer;display:inline-flex;align-items:center;">
+                        <span>Load JSON File</span>
+                        <input type="file" id="nx-admin-import-fb-file" accept=".json,application/json" hidden />
+                      </label>
+                      <button type="button" class="nx-btn-soft" data-nx-act="admin-import-firebase-users">Import JSON Users</button>
+                    </div>
+                  </div>
+                </div>
+                ${(state.directoryUsers || [])
                   .map(
                     (u) => `
                   <div class="file-row" style="justify-content:space-between;padding:10px;">
@@ -4050,7 +4097,8 @@ let pendingStoryStudioDataUrl = '';
                   </div>
                 `
                   )
-                  .join('') || '<span class="member-sub">No users found.</span>'
+                  .join('') || '<span class="member-sub">No users found.</span>'}
+              `
               : adminTab === 'reports'
                 ? (state.reports || [])
                     .map(
@@ -5822,6 +5870,57 @@ let pendingStoryStudioDataUrl = '';
           }
           break;
         }
+        case 'admin-sync-firebase-users': {
+          if (!isCurrentUserAdmin || !currentUser) break;
+          showToast('Syncing users from Firebase...', 'info');
+          const syncRes = await syncFirebaseUsersFromServer(currentUser);
+          if (syncRes.ok) {
+            showToast(
+              `Synced ${syncRes.authUsersCount || 0} Auth user(s), ${syncRes.directorySyncedCount || 0} directory entries.`,
+              'success'
+            );
+          } else {
+            showToast(syncRes.error || 'Could not sync Firebase users automatically.', 'error');
+          }
+          break;
+        }
+        case 'admin-import-firebase-users': {
+          if (!isCurrentUserAdmin || !currentUser) break;
+          const rawText = document.getElementById('nx-admin-import-fb-json')?.value?.trim() || '';
+          if (!rawText) {
+            showToast('Paste a Firebase users JSON export or load a JSON file first.', 'error');
+            break;
+          }
+          let parsed;
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            showToast('Invalid JSON format. Check your Firebase users export.', 'error');
+            break;
+          }
+          const impRes = await importFirebaseUsersFromJson(currentUser, parsed);
+          if (impRes.ok) {
+            showToast(`Imported ${impRes.importedCount || 0} user(s) into NEXORA.`, 'success');
+          } else {
+            showToast(impRes.error || 'Could not import users.', 'error');
+          }
+          break;
+        }
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.id === 'nx-admin-import-fb-file') {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const box = document.getElementById('nx-admin-import-fb-json');
+          if (box instanceof HTMLTextAreaElement && typeof reader.result === 'string') {
+            box.value = reader.result;
+          }
+        };
+        reader.readAsText(file);
       }
     });
 
@@ -6229,6 +6328,7 @@ let pendingStoryStudioDataUrl = '';
         const accountPrivacy = document.getElementById(isInline ? 'nx-prof-privacy' : 'nx-set-privacy')?.value || 'everyone';
         const locationLabel = document.getElementById(isInline ? 'nx-prof-location' : 'nx-set-location')?.value?.trim() || '';
         const website = document.getElementById(isInline ? 'nx-prof-website' : 'nx-set-website')?.value?.trim() || '';
+        const gender = document.getElementById(isInline ? 'nx-prof-gender' : 'nx-set-gender')?.value?.trim() || '';
         const interestsRaw = document.getElementById(isInline ? 'nx-prof-interests' : 'nx-set-interests')?.value || '';
         const interests = interestsRaw
           .split(',')
@@ -6242,13 +6342,14 @@ let pendingStoryStudioDataUrl = '';
           username,
           customStatus,
           accountPrivacy,
+          gender,
           locationLabel,
           website,
           interests,
           bio,
         });
         if (updated) {
-          Object.assign(profile, { ...updated, customStatus, bio, locationLabel, website, interests });
+          Object.assign(profile, { ...updated, customStatus, bio, gender, locationLabel, website, interests });
           profileEditing = false;
           showToast('Profile saved', 'success');
           render();

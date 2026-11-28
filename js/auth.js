@@ -1,22 +1,17 @@
 import {
-  signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
   sendEmailVerification,
   sendPasswordResetEmail,
-  sendSignInLinkToEmail,
   verifyPasswordResetCode,
   confirmPasswordReset,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   onAuthStateChanged,
   signOut,
-  isSignInWithEmailLink,
-  signInWithEmailLink,
+  signInWithPopup,
 } from 'firebase/auth';
 import { auth, googleProvider } from './firebase.js';
-import { ensureUserProfile } from './profile.js';
+import { ensureUserProfile, markLocalFirstLoginSetupDone } from './profile.js';
 import { formatFriendlyError, notifyUser } from './notifications.js';
 import { initThemeSync } from './theme.js';
 import {
@@ -28,9 +23,6 @@ import {
 
 initThemeSync();
 
-let phoneConfirmationResult = null;
-let recaptchaVerifierInstance = null;
-let phoneOtpCooldownTimer = null;
 let authFlowInProgress = false;
 
 function formatFirebaseAuthError(err) {
@@ -97,6 +89,21 @@ async function checkRateLimit(kind, identifier) {
   }
 }
 
+function isValidEmailFormat(val) {
+  return val.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+}
+
+function isValidUserIdWithoutAt(val) {
+  return !val.includes('@') && /^[a-zA-Z0-9._-]{2,40}$/.test(val);
+}
+
+function normalizePhoneInput(val) {
+  if (!val || val.includes('@') || /[a-zA-Z]/.test(val)) return '';
+  const digits = val.replace(/[^\d]/g, '');
+  if (digits.length < 7 || digits.length > 15) return '';
+  return digits;
+}
+
 function initPasswordToggles() {
   document.querySelectorAll('.toggle-password[data-toggle-for]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -111,46 +118,13 @@ function initPasswordToggles() {
   });
 }
 
-function initMethodTabs() {
-  const tabs = document.querySelectorAll('.method-tab[data-auth-method]');
-  const emailContainer = document.getElementById('email-section-container');
-  const phoneForm = document.getElementById('phone-auth-form');
-  if (!tabs.length || !emailContainer || !phoneForm) return;
-
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      clearAlert();
-      const method = tab.getAttribute('data-auth-method');
-      tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
-      emailContainer.hidden = method !== 'email';
-      phoneForm.hidden = method !== 'phone';
-    });
-  });
-}
-
-function initSubmethodTabs() {
-  const subtabs = document.querySelectorAll('.submethod-tab[data-email-mode]');
-  const passwordForm = document.getElementById('email-password-form');
-  const linkForm = document.getElementById('email-link-form');
-  if (!subtabs.length || !passwordForm) return;
-
-  subtabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      clearAlert();
-      const mode = tab.getAttribute('data-email-mode');
-      subtabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
-      passwordForm.hidden = mode !== 'password';
-      if (linkForm) linkForm.hidden = mode !== 'link';
-    });
-  });
-}
-
-function initGoogleButton() {
-  const btn = document.getElementById('google-auth-btn');
+function initGoogleAuthFlow() {
+  const btn = document.getElementById('google-signin-btn');
   if (!btn) return;
+
   btn.addEventListener('click', async () => {
     clearAlert();
-    setButtonBusy(btn, true, 'Processing...');
+    setButtonBusy(btn, true, 'Connecting...');
     authFlowInProgress = true;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -159,17 +133,242 @@ function initGoogleButton() {
       } catch (profileErr) {
         console.warn('Profile sync note:', profileErr);
       }
-      showAlert('Signed in with Google. Opening NEXORA...', true);
+      showAlert('Signed in with Google! Opening NEXORA...', true);
       window.location.replace(getPostAuthDestination('/app.html'));
     } catch (err) {
       authFlowInProgress = false;
-      showAlert(formatFirebaseAuthError(err));
+      const code = String(err?.code || '').toLowerCase();
+      if (code === 'auth/account-exists-with-different-credential') {
+        showAlert('An account with this email already exists. Please sign in with your password instead.');
+      } else {
+        showAlert(formatFirebaseAuthError(err));
+      }
       setButtonBusy(btn, false);
     }
   });
 }
 
-function startCooldownTimer(btn, setTimerRef, defaultSeconds = 60) {
+function initPasswordLoginFlow() {
+  const form = document.getElementById('password-login-form');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlert();
+    setFieldError('err-identifier', '');
+    setFieldError('err-password', '');
+
+    const rawIdentifier = document.getElementById('auth-identifier')?.value?.trim() || '';
+    const password = document.getElementById('auth-password')?.value || '';
+    const submitBtn = document.getElementById('password-login-submit-btn');
+
+    if (!rawIdentifier) {
+      setFieldError('err-identifier', 'Enter your User ID (without @), Email ID, or Mobile number.');
+      return;
+    }
+
+    if (rawIdentifier.startsWith('@')) {
+      setFieldError('err-identifier', 'Enter your User ID without @, or enter a full Email ID.');
+      return;
+    }
+
+    const isEmail = rawIdentifier.includes('@');
+    if (isEmail) {
+      if (!isValidEmailFormat(rawIdentifier)) {
+        setFieldError('err-identifier', 'Enter a valid Email ID.');
+        return;
+      }
+    } else {
+      const validPhone = normalizePhoneInput(rawIdentifier);
+      const validUserId = isValidUserIdWithoutAt(rawIdentifier);
+      if (!validPhone && !validUserId) {
+        setFieldError(
+          'err-identifier',
+          'Enter a valid User ID (without @), Email ID, or 7–15 digit Mobile number.'
+        );
+        return;
+      }
+    }
+
+    if (password.length < 6) {
+      setFieldError('err-password', 'Password must be at least 6 characters.');
+      return;
+    }
+
+    setButtonBusy(submitBtn, true, 'Signing in...');
+    authFlowInProgress = true;
+    try {
+      let targetEmail = rawIdentifier.toLowerCase();
+
+      if (!isEmail) {
+        const res = await fetch('/api/auth/password-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: rawIdentifier, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.authEmail) {
+          throw new Error(data?.error || 'Incorrect User ID, Email ID, Mobile number, or password.');
+        }
+        targetEmail = String(data.authEmail).trim().toLowerCase();
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, password);
+      try {
+        await ensureUserProfile(cred.user);
+      } catch (profileErr) {
+        console.warn('Profile sync note:', profileErr);
+      }
+      showAlert('Signed in! Opening NEXORA...', true);
+      window.location.replace(getPostAuthDestination('/app.html'));
+    } catch (err) {
+      authFlowInProgress = false;
+      const msg =
+        err instanceof Error && err.message.includes('Incorrect User ID')
+          ? err.message
+          : formatFirebaseAuthError(err);
+      showAlert(msg);
+      setButtonBusy(submitBtn, false);
+    }
+  });
+}
+
+function initPasswordSignupFlow() {
+  const form = document.getElementById('password-signup-form');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlert();
+    setFieldError('err-display', '');
+    setFieldError('err-userid', '');
+    setFieldError('err-email', '');
+    setFieldError('err-phone', '');
+    setFieldError('err-password', '');
+
+    const displayName = document.getElementById('signup-display')?.value?.trim() || '';
+    const rawUserId = document.getElementById('signup-userid')?.value?.trim() || '';
+    const email = document.getElementById('auth-email')?.value?.trim().toLowerCase() || '';
+    const rawPhone = document.getElementById('signup-phone')?.value?.trim() || '';
+    const password = document.getElementById('auth-password')?.value || '';
+    const submitBtn = document.getElementById('password-signup-submit-btn');
+
+    if (displayName.length < 2) {
+      setFieldError('err-display', 'Display name must be at least 2 characters.');
+      return;
+    }
+
+    if (rawUserId.includes('@')) {
+      setFieldError('err-userid', 'User ID must not contain @.');
+      return;
+    }
+    if (!isValidUserIdWithoutAt(rawUserId)) {
+      setFieldError('err-userid', 'User ID must be 2–40 characters (letters, numbers, ., _, -) without @.');
+      return;
+    }
+    const userId = rawUserId.toLowerCase();
+
+    if (email && !isValidEmailFormat(email)) {
+      setFieldError('err-email', 'Enter a valid Email ID.');
+      return;
+    }
+
+    if (rawPhone.includes('@')) {
+      setFieldError('err-phone', 'Mobile number must not contain @.');
+      return;
+    }
+    const phoneDigits = rawPhone ? normalizePhoneInput(rawPhone) : '';
+    if (rawPhone && !phoneDigits) {
+      setFieldError('err-phone', 'Enter a valid 7–15 digit Mobile number.');
+      return;
+    }
+
+    if (!email && !phoneDigits) {
+      setFieldError('err-email', 'Provide at least an Email ID or a Mobile number.');
+      setFieldError('err-phone', 'Provide at least an Email ID or a Mobile number.');
+      return;
+    }
+
+    if (password.length < 6) {
+      setFieldError('err-password', 'Password must be at least 6 characters.');
+      return;
+    }
+
+    setButtonBusy(submitBtn, true, 'Creating account...');
+    authFlowInProgress = true;
+    try {
+      const checkRes = await fetch('/api/auth/check-signup-identifiers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: userId, phoneNumber: phoneDigits }),
+      });
+      const checkJson = await checkRes.json().catch(() => ({}));
+      if (!checkRes.ok) {
+        authFlowInProgress = false;
+        if (checkJson?.field === 'username') {
+          setFieldError('err-userid', checkJson.error || 'This User ID is already taken.');
+        } else if (checkJson?.field === 'phone') {
+          setFieldError('err-phone', checkJson.error || 'This mobile number is already registered.');
+        } else {
+          showAlert(checkJson?.error || 'Could not validate account details.');
+        }
+        setButtonBusy(submitBtn, false);
+        return;
+      }
+
+      const authEmail = email || `u_${userId}@nexora.local`;
+      const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
+      await updateProfile(cred.user, { displayName }).catch(() => {});
+
+      try {
+        const token = await cred.user.getIdToken();
+        await fetch('/api/auth/register-identifier', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            username: userId,
+            ...(phoneDigits ? { phoneNumber: phoneDigits } : {}),
+            setupCompleted: true,
+          }),
+        });
+      } catch (regErr) {
+        console.warn('Identifier sync note:', regErr);
+      }
+
+      markLocalFirstLoginSetupDone(cred.user.uid);
+
+      try {
+        await ensureUserProfile(cred.user, {
+          displayName,
+          username: userId,
+          phoneNumber: phoneDigits,
+          fromSignup: true,
+          onboardingCompleted: true,
+        });
+      } catch (profileErr) {
+        console.warn('Profile sync note:', profileErr);
+      }
+
+      if (email) {
+        await sendEmailVerification(cred.user).catch((verErr) => {
+          console.warn('Verification email note:', verErr?.code || verErr?.message);
+        });
+      }
+
+      showAlert('Account created! Opening NEXORA...', true);
+      window.location.replace(getPostAuthDestination('/app.html'));
+    } catch (err) {
+      authFlowInProgress = false;
+      showAlert(formatFirebaseAuthError(err));
+      setButtonBusy(submitBtn, false);
+    }
+  });
+}
+
+function startCooldownTimer(btn, defaultSeconds = 60) {
   if (!btn) return;
   let remaining = defaultSeconds;
   btn.disabled = true;
@@ -184,255 +383,6 @@ function startCooldownTimer(btn, setTimerRef, defaultSeconds = 60) {
       btn.textContent = `Resend (${remaining}s)`;
     }
   }, 1000);
-  setTimerRef(timer);
-}
-
-function initEmailOtpFlow() {
-  // Removed broken in-memory Email OTP handler; Email + Password and Sign-In Link are used instead.
-}
-
-function initPasswordlessLinkForm() {
-  const form = document.getElementById('email-link-form');
-  if (!form) return;
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearAlert();
-    setFieldError('err-email-link', '');
-    const email = document.getElementById('email-link-address')?.value?.trim().toLowerCase() || '';
-    const submitBtn = document.getElementById('send-email-link-btn');
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFieldError('err-email-link', 'Enter a valid email address.');
-      return;
-    }
-
-    setButtonBusy(submitBtn, true, 'Sending sign-in link...');
-    try {
-      await checkRateLimit('email-link', email);
-      await sendSignInLinkToEmail(auth, email, {
-        url: `${window.location.origin}/login.html`,
-        handleCodeInApp: true,
-      });
-      window.localStorage.setItem('emailForSignIn', email);
-      showAlert(`Passwordless sign-in link sent to ${email}. Open the link from your inbox on this device.`, true);
-    } catch (err) {
-      showAlert(formatFirebaseAuthError(err));
-    } finally {
-      setButtonBusy(submitBtn, false);
-    }
-  });
-}
-
-function initPasswordAuthFlow() {
-  const form = document.getElementById('email-password-form');
-  if (!form) return;
-
-  const isSignup = document.body.dataset.page === 'signup';
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearAlert();
-    setFieldError('err-email', '');
-    setFieldError('err-password', '');
-    if (isSignup) setFieldError('err-display', '');
-
-    const email = document.getElementById('auth-email')?.value?.trim() || '';
-    const password = document.getElementById('auth-password')?.value || '';
-    const displayName = document.getElementById('signup-display')?.value?.trim() || '';
-    const submitBtn = document.getElementById('email-password-submit-btn');
-
-    if (isSignup && displayName.length < 2) {
-      setFieldError('err-display', 'Display name must be at least 2 characters.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFieldError('err-email', 'Enter a valid email address.');
-      return;
-    }
-    if (password.length < 6) {
-      setFieldError('err-password', 'Password must be at least 6 characters.');
-      return;
-    }
-
-    setButtonBusy(submitBtn, true, 'Processing...');
-    authFlowInProgress = true;
-    try {
-      if (isSignup) {
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(cred.user, { displayName }).catch(() => {});
-        try {
-          await ensureUserProfile(cred.user, { displayName });
-        } catch (profileErr) {
-          console.warn('Profile sync note:', profileErr);
-        }
-        await sendEmailVerification(cred.user).catch((verErr) => {
-          console.warn('Verification email note:', verErr?.code || verErr?.message);
-        });
-        showAlert('Account created! Opening NEXORA...', true);
-        window.location.replace(getPostAuthDestination('/app.html'));
-      } else {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
-        try {
-          await ensureUserProfile(cred.user);
-        } catch (profileErr) {
-          console.warn('Profile sync note:', profileErr);
-        }
-        showAlert('Signed in! Opening NEXORA...', true);
-        window.location.replace(getPostAuthDestination('/app.html'));
-      }
-    } catch (err) {
-      authFlowInProgress = false;
-      showAlert(formatFirebaseAuthError(err));
-      setButtonBusy(submitBtn, false);
-    }
-  });
-}
-
-function getRecaptchaVerifier() {
-  const container = document.getElementById('recaptcha-container');
-  if (!container) return null;
-  if (!recaptchaVerifierInstance) {
-    recaptchaVerifierInstance = new RecaptchaVerifier(auth, 'recaptcha-container', {
-      size: 'normal',
-      callback: () => {},
-      'expired-callback': () => {
-        showAlert('Verification challenge expired. Please solve it again.');
-      },
-    });
-  }
-  return recaptchaVerifierInstance;
-}
-
-function initPhoneAuthForm() {
-  const form = document.getElementById('phone-auth-form');
-  if (!form) return;
-
-  const sendOtpBtn = document.getElementById('send-otp-btn');
-  const resendOtpBtn = document.getElementById('resend-otp-btn');
-  const otpStep = document.getElementById('otp-step');
-  const verifyOtpBtn = document.getElementById('verify-otp-btn');
-  const codeSelect = document.getElementById('phone-country');
-  const numInput = document.getElementById('phone-number');
-  const otpInput = document.getElementById('otp-code');
-  const displayInput = document.getElementById('phone-signup-display');
-
-  async function dispatchSmsOtp() {
-    clearAlert();
-    setFieldError('err-phone', '');
-    const country = codeSelect instanceof HTMLSelectElement ? codeSelect.value : '+1';
-    const rawNum = numInput instanceof HTMLInputElement ? numInput.value.replace(/[^\d]/g, '') : '';
-    if (rawNum.length < 7) {
-      setFieldError('err-phone', 'Enter a valid phone number.');
-      return;
-    }
-    const fullPhone = `${country}${rawNum}`;
-
-    try {
-      setButtonBusy(sendOtpBtn, true, 'Sending SMS...');
-      await checkRateLimit('otp', fullPhone);
-      const verifier = getRecaptchaVerifier();
-      if (!verifier) throw new Error('Phone verification is temporarily unavailable.');
-      phoneConfirmationResult = await signInWithPhoneNumber(auth, fullPhone, verifier);
-      if (otpStep) otpStep.hidden = false;
-      if (sendOtpBtn) sendOtpBtn.hidden = true;
-      startCooldownTimer(resendOtpBtn, (t) => {
-        clearInterval(phoneOtpCooldownTimer);
-        phoneOtpCooldownTimer = t;
-      }, 60);
-      showAlert(`OTP sent via SMS to ${fullPhone}.`, true);
-      if (otpInput instanceof HTMLInputElement) otpInput.focus();
-    } catch (err) {
-      showAlert(formatFirebaseAuthError(err));
-      if (recaptchaVerifierInstance) {
-        recaptchaVerifierInstance.clear();
-        recaptchaVerifierInstance = null;
-      }
-    } finally {
-      setButtonBusy(sendOtpBtn, false);
-    }
-  }
-
-  sendOtpBtn?.addEventListener('click', dispatchSmsOtp);
-  resendOtpBtn?.addEventListener('click', dispatchSmsOtp);
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!phoneConfirmationResult) {
-      await dispatchSmsOtp();
-      return;
-    }
-    clearAlert();
-    setFieldError('err-otp', '');
-    const code = otpInput instanceof HTMLInputElement ? otpInput.value.trim() : '';
-    if (!/^\d{6}$/.test(code)) {
-      setFieldError('err-otp', 'Enter the 6-digit SMS OTP code.');
-      return;
-    }
-
-    setButtonBusy(verifyOtpBtn, true, 'Processing...');
-    try {
-      const cred = await phoneConfirmationResult.confirm(code);
-      const displayName = displayInput instanceof HTMLInputElement ? displayInput.value.trim() : '';
-      if (displayName && cred.user) {
-        await updateProfile(cred.user, { displayName }).catch(() => {});
-      }
-      await ensureUserProfile(cred.user, { displayName });
-      showAlert('Phone verified! Launching NEXORA...', true);
-      window.location.replace(getPostAuthDestination('/app.html'));
-    } catch (err) {
-      showAlert(formatFirebaseAuthError(err));
-      setButtonBusy(verifyOtpBtn, false);
-    }
-  });
-}
-
-function initEmailLinkDetection() {
-  if (!isSignInWithEmailLink(auth, window.location.href)) return;
-
-  authFlowInProgress = true;
-  const storedEmail = window.localStorage.getItem('emailForSignIn');
-  const finishWithEmail = async (email) => {
-    try {
-      const cred = await signInWithEmailLink(auth, email, window.location.href);
-      window.localStorage.removeItem('emailForSignIn');
-      try {
-        await ensureUserProfile(cred.user);
-      } catch (profileErr) {
-        console.warn('Profile sync note:', profileErr);
-      }
-      showAlert('Signed in via email link! Opening NEXORA...', true);
-      window.location.replace(getPostAuthDestination('/app.html'));
-    } catch (err) {
-      authFlowInProgress = false;
-      showAlert(formatFirebaseAuthError(err));
-    }
-  };
-
-  if (storedEmail) {
-    finishWithEmail(storedEmail);
-    return;
-  }
-
-  const confirmBox = document.getElementById('email-link-confirm-box');
-  const confirmForm = document.getElementById('email-link-confirm-form');
-  if (confirmBox && confirmForm) {
-    const gate = document.getElementById('auth-session-gate');
-    const content = document.getElementById('auth-page-content');
-    if (gate) gate.hidden = true;
-    if (content) content.hidden = false;
-    confirmBox.hidden = false;
-    confirmForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const input = document.getElementById('email-link-confirm-input');
-      const email = input instanceof HTMLInputElement ? input.value.trim().toLowerCase() : '';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        showAlert('Please enter the email address that requested the sign-in link.');
-        return;
-      }
-      await finishWithEmail(email);
-    });
-  }
 }
 
 function initVerifyPage() {
@@ -460,7 +410,7 @@ function initVerifyPage() {
     try {
       await checkRateLimit('verify', user.email || user.uid);
       await sendEmailVerification(user);
-      startCooldownTimer(resendBtn, () => {}, 60);
+      startCooldownTimer(resendBtn, 60);
       showAlert('Verification link resent! Check your inbox or spam folder.', true);
     } catch (err) {
       showAlert(formatFirebaseAuthError(err));
@@ -504,7 +454,7 @@ function initForgotPasswordPage() {
     const email = document.getElementById('forgot-email')?.value?.trim() || '';
     const submitBtn = document.getElementById('forgot-submit-btn');
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isValidEmailFormat(email)) {
       setFieldError('err-email', 'Enter a valid email address.');
       return;
     }
@@ -575,14 +525,9 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch {}
 
   initPasswordToggles();
-  initMethodTabs();
-  initSubmethodTabs();
-  initGoogleButton();
-  initEmailOtpFlow();
-  initPasswordlessLinkForm();
-  initPasswordAuthFlow();
-  initPhoneAuthForm();
-  initEmailLinkDetection();
+  initGoogleAuthFlow();
+  initPasswordLoginFlow();
+  initPasswordSignupFlow();
   initVerifyPage();
   initForgotPasswordPage();
   initResetPasswordPage();

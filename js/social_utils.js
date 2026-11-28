@@ -6,6 +6,7 @@ export const PRIMARY_ADMIN_EMAIL = 'kj74647688@gmail.com';
 export const PRIMARY_ADMIN_EMAILS = new Set([
   'kj74647688@gmail.com',
   'shrevansh7@gmail.com',
+  'jeestudywallah@gmail.com',
 ]);
 
 export function sanitizeSafeUrl(rawUrl, fallback = '') {

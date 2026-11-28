@@ -1554,6 +1554,111 @@
     <!-- Incoming Call Banner -->
     <div class="incoming-call-banner" id="incoming-call-banner" hidden role="alertdialog" aria-live="assertive"></div>
 
+    <!-- First-Time Login Account Setup Overlay (for database-created accounts) -->
+    <div
+      class="nx-first-login-overlay"
+      id="first-login-setup-overlay"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="first-setup-title"
+    >
+      <div class="nx-first-login-card">
+        <div class="nx-first-login-head">
+          <div class="nx-first-login-brand">
+            <img src="/assets/logo.svg" alt="NEXORA" width="28" height="28" />
+            <span>First-Time Setup</span>
+          </div>
+          <h2 id="first-setup-title">Complete your account details</h2>
+          <p>
+            Welcome to NEXORA. Set your Name, User ID (without @), Gender, and an optional new password — or skip for now.
+          </p>
+        </div>
+
+        <div class="nx-first-login-alert" id="first-setup-alert" hidden role="alert" aria-live="polite"></div>
+
+        <form class="nx-first-login-form" id="first-login-setup-form" novalidate>
+          <label class="nx-first-login-field">
+            <span class="nx-first-login-label">Name <span class="nx-required-mark">*</span></span>
+            <input
+              type="text"
+              id="first-setup-name"
+              class="input"
+              placeholder="Enter your full name"
+              autocomplete="name"
+              minlength="2"
+              maxlength="50"
+              required
+            />
+            <span class="nx-first-login-err" id="err-first-setup-name"></span>
+          </label>
+
+          <label class="nx-first-login-field">
+            <span class="nx-first-login-label">User ID (without @) <span class="nx-required-mark">*</span></span>
+            <input
+              type="text"
+              id="first-setup-userid"
+              class="input"
+              placeholder="e.g. rahul_01"
+              autocomplete="username"
+              maxlength="40"
+              required
+            />
+            <span class="nx-first-login-err" id="err-first-setup-userid"></span>
+          </label>
+
+          <label class="nx-first-login-field">
+            <span class="nx-first-login-label">Gender <span class="nx-required-mark">*</span></span>
+            <select id="first-setup-gender" class="select" required>
+              <option value="">Select gender</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="non_binary">Non-binary</option>
+              <option value="other">Other</option>
+              <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
+            <span class="nx-first-login-err" id="err-first-setup-gender"></span>
+          </label>
+
+          <div class="nx-first-login-field">
+            <label class="nx-first-login-label" for="first-setup-password">
+              <span>New Password</span>
+              <span class="nx-optional-tag">(Optional)</span>
+            </label>
+            <div class="nx-first-login-pw-wrap">
+              <input
+                type="password"
+                id="first-setup-password"
+                class="input"
+                placeholder="Leave blank to keep current password"
+                autocomplete="new-password"
+                maxlength="128"
+              />
+              <button
+                type="button"
+                class="nx-first-login-pw-toggle"
+                id="first-setup-toggle-pw"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+            <span class="nx-first-login-hint">Optional — leave blank to keep your existing password, or enter at least 6 characters.</span>
+            <span class="nx-first-login-err" id="err-first-setup-password"></span>
+          </div>
+
+          <div class="nx-first-login-actions">
+            <button type="submit" class="btn btn-primary" id="first-setup-save-btn">Save &amp; Continue</button>
+            <button type="button" class="btn btn-secondary" id="first-setup-skip-btn">Skip for now</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
     <script type="module" src="/js/app.js"></script>

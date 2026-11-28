@@ -18,6 +18,8 @@
         "status": { "type": "string", "enum": ["online", "idle", "dnd", "offline", "invisible"] },
         "customStatus": { "type": "string", "maxLength": 200 },
         "accountPrivacy": { "type": "string", "enum": ["everyone", "requests_only", "private"] },
+        "gender": { "type": "string", "enum": ["", "male", "female", "non_binary", "other", "prefer_not_to_say"] },
+        "onboardingCompleted": { "type": "boolean" },
         "followersCount": { "type": "number" },
         "followingCount": { "type": "number" },
         "postsCount": { "type": "number" },

@@ -1,7 +1,83 @@
-import { updateProfile } from 'firebase/auth';
+import { updatePassword, updateProfile } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase.js';
 import { sanitizeSafeUrl } from './social_utils.js';
+
+export const ALLOWED_GENDERS = new Set(['', 'male', 'female', 'non_binary', 'other', 'prefer_not_to_say']);
+
+export function isValidUserIdWithoutAt(raw) {
+  const val = String(raw || '').trim();
+  return !val.includes('@') && /^[a-zA-Z0-9._-]{2,40}$/.test(val);
+}
+
+export function formatGenderLabel(val) {
+  switch (String(val || '').toLowerCase()) {
+    case 'male':
+      return 'Male';
+    case 'female':
+      return 'Female';
+    case 'non_binary':
+      return 'Non-binary';
+    case 'other':
+      return 'Other';
+    case 'prefer_not_to_say':
+      return 'Prefer not to say';
+    default:
+      return '';
+  }
+}
+
+export function hasLocalFirstLoginSetupDone(uid) {
+  if (!uid || typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(`nx_first_login_setup_done:${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markLocalFirstLoginSetupDone(uid) {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`nx_first_login_setup_done:${uid}`, '1');
+  } catch {}
+}
+
+async function fetchAuthDirectorySetupStatus(user) {
+  if (!user || typeof fetch !== 'function' || typeof user.getIdToken !== 'function') return null;
+  try {
+    const token = await user.getIdToken();
+    const res = await fetch('/api/auth/setup-status', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function syncAuthDirectoryEntry(user, payload) {
+  if (!user || typeof fetch !== 'function' || typeof user.getIdToken !== 'function') {
+    return { ok: true, data: null };
+  }
+  try {
+    const token = await user.getIdToken();
+    const res = await fetch('/api/auth/register-identifier', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
 
 export function sanitizeHandle(raw, seed = '') {
   const cleaned = String(raw || '')
@@ -40,6 +116,7 @@ export async function ensureUserProfile(user, extra = {}) {
   if (!user?.uid) return null;
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
+  const fromSignup = Boolean(extra.fromSignup || extra.onboardingCompleted === true);
 
   const fallbackName =
     extra.displayName ||
@@ -54,12 +131,14 @@ export async function ensureUserProfile(user, extra = {}) {
   const avatar = String(user.photoURL || '').slice(0, 200000);
 
   let publicProfile = null;
+  let isNewUserDoc = false;
 
   // 1. Fetch or create public user document
   try {
     const snap = await getDoc(userRef);
 
     if (!snap.exists()) {
+      isNewUserDoc = true;
       publicProfile = {
         id: user.uid,
         username,
@@ -82,16 +161,48 @@ export async function ensureUserProfile(user, extra = {}) {
         updatedAt: serverTimestamp(),
       };
       await setDoc(userRef, publicProfile);
-    } else {
-      publicProfile = snap.data();
-      const patch = { lastSeenMs: Date.now(), updatedAt: serverTimestamp() };
-      if (avatar && !publicProfile.avatar) {
-        patch.avatar = avatar;
-        publicProfile.avatar = avatar;
+      if (fromSignup) {
+        updateDoc(userRef, { onboardingCompleted: true, updatedAt: serverTimestamp() }).catch(() => {});
+        publicProfile.onboardingCompleted = true;
       }
-      if (publicProfile.status === 'offline') {
+    } else {
+      publicProfile = snap.data() || {};
+      const legacyDisplay = String(
+        publicProfile.displayName || publicProfile.name || publicProfile.fullName || displayName
+      ).trim().slice(0, 120);
+      const legacyUser = sanitizeHandle(
+        publicProfile.username || publicProfile.userId || publicProfile.handle || username,
+        user.uid
+      );
+      const legacyAvatar = String(publicProfile.avatar || publicProfile.photoURL || publicProfile.photoUrl || avatar || '').slice(0, 200000);
+      const patch = { lastSeenMs: Date.now(), updatedAt: serverTimestamp() };
+      if (!publicProfile.id) {
+        patch.id = user.uid;
+        publicProfile.id = user.uid;
+      }
+      if (!publicProfile.displayName && legacyDisplay) {
+        patch.displayName = legacyDisplay;
+        publicProfile.displayName = legacyDisplay;
+      }
+      if (!publicProfile.username && legacyUser) {
+        patch.username = legacyUser;
+        publicProfile.username = legacyUser;
+      }
+      if (!publicProfile.initials) {
+        patch.initials = getInitials(legacyDisplay);
+        publicProfile.initials = patch.initials;
+      }
+      if (legacyAvatar && !publicProfile.avatar) {
+        patch.avatar = legacyAvatar;
+        publicProfile.avatar = legacyAvatar;
+      }
+      if (!publicProfile.status || publicProfile.status === 'offline') {
         patch.status = 'online';
         publicProfile.status = 'online';
+      }
+      if (fromSignup && publicProfile.onboardingCompleted !== true) {
+        patch.onboardingCompleted = true;
+        publicProfile.onboardingCompleted = true;
       }
       updateDoc(userRef, patch).catch(() => {});
     }
@@ -101,27 +212,87 @@ export async function ensureUserProfile(user, extra = {}) {
   }
 
   // 2. Isolate PII under subcollection /users/{uid}/private/info
+  const isSyntheticEmail = String(user.email || '').toLowerCase().endsWith('@nexora.local');
+  const publicEmail = isSyntheticEmail ? '' : String(user.email || '').slice(0, 200);
+  let resolvedPhone = String(
+    extra.phoneNumber ||
+      user.phoneNumber ||
+      publicProfile?.phoneNumber ||
+      publicProfile?.phone ||
+      publicProfile?.mobile ||
+      ''
+  ).slice(0, 40);
+
   try {
     const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-    await setDoc(
-      privateRef,
-      {
-        email: String(user.email || '').slice(0, 200),
-        phoneNumber: String(user.phoneNumber || '').slice(0, 40),
-        authProvider: String(user.providerData?.[0]?.providerId || 'password').slice(0, 80),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    if (!resolvedPhone) {
+      const privSnap = await getDoc(privateRef).catch(() => null);
+      if (privSnap?.exists() && privSnap.data()?.phoneNumber) {
+        resolvedPhone = String(privSnap.data().phoneNumber).slice(0, 40);
+      }
+    }
+    const privatePatch = {
+      email: publicEmail,
+      authProvider: String(user.providerData?.[0]?.providerId || 'password').slice(0, 80),
+      updatedAt: serverTimestamp(),
+    };
+    if (resolvedPhone) {
+      privatePatch.phoneNumber = resolvedPhone;
+    }
+    await setDoc(privateRef, privatePatch, { merge: true });
   } catch (privateErr) {
     console.warn('Non-fatal: could not synchronize private user info:', privateErr);
   }
+
+  // 3. Check & synchronize server auth directory for User ID / mobile login & first-login setup status
+  let effectiveUsername = publicProfile?.username || username;
+  const preSyncStatus = fromSignup ? { exists: true, setupCompleted: true, gender: '' } : await fetchAuthDirectorySetupStatus(user);
+
+  const syncPayload = {
+    username: effectiveUsername,
+    ...(resolvedPhone ? { phoneNumber: resolvedPhone } : {}),
+    ...(fromSignup ? { setupCompleted: true } : {}),
+  };
+  let syncRes = await syncAuthDirectoryEntry(user, syncPayload);
+  if (!syncRes.ok && syncRes.status === 409) {
+    const fallbackHandle = sanitizeHandle(`${effectiveUsername}_${String(user.uid).slice(0, 4)}`, user.uid);
+    syncRes = await syncAuthDirectoryEntry(user, {
+      ...syncPayload,
+      username: fallbackHandle,
+    });
+    if (syncRes.ok) {
+      effectiveUsername = fallbackHandle;
+    }
+  }
+
+  if (fromSignup) {
+    markLocalFirstLoginSetupDone(user.uid);
+  }
+
+  const serverSetupDone = Boolean(
+    fromSignup ||
+      preSyncStatus?.setupCompleted ||
+      syncRes?.data?.setupCompleted
+  );
+  const localSetupDone = hasLocalFirstLoginSetupDone(user.uid);
+  const firestoreSetupDone = publicProfile?.onboardingCompleted === true;
+
+  let needsFirstLoginSetup = false;
+  if (fromSignup || firestoreSetupDone || serverSetupDone || localSetupDone) {
+    needsFirstLoginSetup = false;
+  } else if (isNewUserDoc || publicProfile?.onboardingCompleted === false) {
+    needsFirstLoginSetup = true;
+  } else if (preSyncStatus && (!preSyncStatus.exists || preSyncStatus.setupCompleted === false)) {
+    needsFirstLoginSetup = true;
+  }
+
+  const resolvedGender = String(publicProfile?.gender || preSyncStatus?.gender || syncRes?.data?.gender || '');
 
   return {
     ...publicProfile,
     id: user.uid,
     displayName: publicProfile?.displayName || displayName,
-    username: publicProfile?.username || username,
+    username: effectiveUsername,
     initials: publicProfile?.initials || initials,
     avatar: publicProfile?.avatar || avatar,
     coverPhoto: publicProfile?.coverPhoto || '',
@@ -129,14 +300,130 @@ export async function ensureUserProfile(user, extra = {}) {
     locationLabel: publicProfile?.locationLabel || '',
     interests: Array.isArray(publicProfile?.interests) ? publicProfile.interests : [],
     accountPrivacy: publicProfile?.accountPrivacy || 'everyone',
+    gender: resolvedGender,
+    onboardingCompleted: !needsFirstLoginSetup,
+    needsFirstLoginSetup,
+    isNewUserDoc,
     followersCount: Math.max(0, Number(publicProfile?.followersCount || 0)),
     followingCount: Math.max(0, Number(publicProfile?.followingCount || 0)),
     postsCount: Math.max(0, Number(publicProfile?.postsCount || 0)),
-    email: user.email || '',
-    phoneNumber: user.phoneNumber || '',
+    email: publicEmail,
+    phoneNumber: resolvedPhone,
     emailVerified: Boolean(user.emailVerified),
     verified: Boolean(publicProfile?.verified),
     suspended: Boolean(publicProfile?.suspended),
+  };
+}
+
+export async function completeFirstLoginSetup(user, options = {}) {
+  if (!user?.uid) {
+    throw new Error('You are not signed in right now.');
+  }
+
+  const userRef = doc(db, 'users', user.uid);
+  const skip = Boolean(options.skip);
+
+  if (skip) {
+    await updateDoc(userRef, {
+      onboardingCompleted: true,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    await syncAuthDirectoryEntry(user, { setupCompleted: true });
+    markLocalFirstLoginSetupDone(user.uid);
+    return { skipped: true, setupCompleted: true };
+  }
+
+  const cleanName = Array.from(String(options.displayName || '').trim()).slice(0, 50).join('');
+  if (cleanName.length < 2) {
+    throw new Error('Name must be at least 2 characters.');
+  }
+
+  const rawUserId = String(options.username || '').trim();
+  if (rawUserId.includes('@')) {
+    throw new Error('User ID must not contain @.');
+  }
+  if (!isValidUserIdWithoutAt(rawUserId)) {
+    throw new Error('User ID must be 2–40 characters (letters, numbers, ., _, -) without @.');
+  }
+  const cleanUserId = rawUserId.toLowerCase();
+
+  const cleanGender = String(options.gender || '').trim().toLowerCase();
+  if (!cleanGender || !ALLOWED_GENDERS.has(cleanGender)) {
+    throw new Error('Please select your gender.');
+  }
+
+  const cleanPassword = String(options.newPassword || '');
+  if (cleanPassword.length > 0 && cleanPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters, or leave blank to keep your current password.');
+  }
+
+  // 1. Validate User ID uniqueness before applying any mutations
+  if (typeof fetch === 'function' && typeof user.getIdToken === 'function') {
+    const token = await user.getIdToken();
+    const checkRes = await fetch('/api/auth/check-signup-identifiers', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ username: cleanUserId }),
+    });
+    const checkData = await checkRes.json().catch(() => ({}));
+    if (!checkRes.ok) {
+      throw new Error(checkData?.error || 'This User ID is already taken. Choose another one.');
+    }
+  }
+
+  // 2. Update password only if the user opted to set a new one
+  if (cleanPassword.length >= 6) {
+    try {
+      await updatePassword(user, cleanPassword);
+    } catch (err) {
+      const code = String(err?.code || '');
+      if (code.includes('requires-recent-login')) {
+        throw new Error('For security, leave password blank or sign out and sign back in to set a new password.');
+      }
+      throw new Error('Could not update password. Choose a stronger password (at least 6 characters).');
+    }
+  }
+
+  // 3. Persist Name, User ID, Gender & completion flag
+  const initials = getInitials(cleanName);
+  await updateProfile(user, { displayName: cleanName }).catch(() => {});
+
+  const regRes = await syncAuthDirectoryEntry(user, {
+    username: cleanUserId,
+    gender: cleanGender,
+    setupCompleted: true,
+  });
+  if (!regRes.ok && regRes.status === 409) {
+    throw new Error(regRes.data?.error || 'This User ID is already taken. Choose another one.');
+  }
+
+  await updateDoc(userRef, {
+    displayName: cleanName,
+    username: cleanUserId,
+    initials,
+    lastSeenMs: Date.now(),
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+
+  // Best-effort write for extended fields (succeeds once updated firestore.rules are published)
+  await updateDoc(userRef, {
+    gender: cleanGender,
+    onboardingCompleted: true,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+
+  markLocalFirstLoginSetupDone(user.uid);
+
+  return {
+    skipped: false,
+    setupCompleted: true,
+    displayName: cleanName,
+    username: cleanUserId,
+    initials,
+    gender: cleanGender,
   };
 }
 
@@ -161,6 +448,10 @@ export async function updateUserProfile(uid, updates) {
     const privacy = ['everyone', 'requests_only', 'private'].includes(updates.accountPrivacy)
       ? updates.accountPrivacy
       : 'everyone';
+    const cleanGender =
+      updates.gender !== undefined && ALLOWED_GENDERS.has(String(updates.gender || '').trim().toLowerCase())
+        ? String(updates.gender || '').trim().toLowerCase()
+        : undefined;
 
     if (auth.currentUser && displayName) {
       await updateProfile(auth.currentUser, { displayName }).catch(() => {});
@@ -199,11 +490,35 @@ export async function updateUserProfile(uid, updates) {
 
     await updateDoc(doc(db, 'users', uid), payload);
 
+    if (cleanGender !== undefined) {
+      updateDoc(doc(db, 'users', uid), { gender: cleanGender, updatedAt: serverTimestamp() }).catch(() => {});
+    }
+
+    if (auth.currentUser && typeof fetch === 'function') {
+      auth.currentUser
+        .getIdToken()
+        .then((token) =>
+          fetch('/api/auth/register-identifier', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              username,
+              ...(cleanGender !== undefined ? { gender: cleanGender } : {}),
+            }),
+          })
+        )
+        .catch(() => {});
+    }
+
     return {
       displayName,
       username,
       initials,
       accountPrivacy: privacy,
+      ...(cleanGender !== undefined ? { gender: cleanGender } : {}),
       ...(cleanWebsite !== undefined ? { website: cleanWebsite } : {}),
       ...(cleanLocation !== undefined ? { locationLabel: cleanLocation } : {}),
       ...(cleanInterests !== undefined ? { interests: cleanInterests } : {}),
@@ -250,4 +565,35 @@ export function renderUserAvatarHtml(userObj, size = 36) {
   }
   return getCartoonAvatarSvg(userObj?.id || userObj?.userId || 'nx', userObj?.displayName || 'Member', size);
 }
+
+export async function syncFirebaseUsersFromServer(user) {
+  if (!user || typeof user.getIdToken !== 'function') {
+    return { ok: false, error: 'Sign in required.' };
+  }
+  const token = await user.getIdToken();
+  const res = await fetch('/api/auth/sync-firebase-users', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, ...data };
+}
+
+export async function importFirebaseUsersFromJson(user, rawJsonOrArray) {
+  if (!user || typeof user.getIdToken !== 'function') {
+    return { ok: false, error: 'Sign in required.' };
+  }
+  const token = await user.getIdToken();
+  const res = await fetch('/api/auth/import-firebase-users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(Array.isArray(rawJsonOrArray) ? { users: rawJsonOrArray } : rawJsonOrArray),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, ...data };
+}
+
 
