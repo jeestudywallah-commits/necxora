@@ -27,6 +27,7 @@ import type { DiscoveryCategory, EvaluatedFeatureEntry, FeatureAvailability } fr
 import { apiV1Request } from './apiClient';
 import DitherVeil from '../components/DitherVeil';
 import AeroShards from '../components/AeroShards';
+import Magnet from '../components/Magnet';
 
 interface FeaturesDiscoveryViewProps {
   onNavigate: (section: string, opts?: Record<string, string>) => void;
@@ -188,14 +189,16 @@ export const FeaturesDiscoveryView: React.FC<FeaturesDiscoveryViewProps> = ({ on
         </div>
 
         {isAdmin && (
-          <button
-            type="button"
-            onClick={() => onNavigate('admin-feature-health')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#3868CE] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4777DF]"
-          >
-            <Activity className="h-3.5 w-3.5" />
-            <span>Open Admin Feature Health</span>
-          </button>
+          <Magnet padding={80} magnetStrength={2}>
+            <button
+              type="button"
+              onClick={() => onNavigate('admin-feature-health')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#3868CE] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#4777DF]"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              <span>Open Admin Feature Health</span>
+            </button>
+          </Magnet>
         )}
       </div>
 

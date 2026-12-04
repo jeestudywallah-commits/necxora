@@ -1,5 +1,6 @@
 import React, { Component, useCallback, useEffect, useState } from 'react';
 import { Camera, Search, ShoppingBag, Sparkles } from 'lucide-react';
+import Magnet from '../components/Magnet';
 import { AdminFeatureHealthView } from './AdminFeatureHealthView';
 import { FeaturesDiscoveryView } from './FeaturesDiscoveryView';
 import { MarketplaceView } from './MarketplaceView';
@@ -57,13 +58,15 @@ class PlatformErrorBoundary extends Component<
         <div className="mx-auto max-w-lg rounded-xl border border-red-500/40 bg-[var(--nx-card-bg)] p-6 text-sm text-[var(--nx-text)]">
           <div className="font-semibold text-red-400">Workspace view encountered an error</div>
           <p className="mt-1 text-xs text-[var(--nx-text-secondary)]">{this.state.error.message}</p>
-          <button
-            type="button"
-            onClick={() => this.setState({ error: null })}
-            className="mt-4 rounded-lg bg-[#3868CE] px-3.5 py-1.5 text-xs font-semibold text-white"
-          >
-            Retry
-          </button>
+          <Magnet padding={60} magnetStrength={2}>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              className="mt-4 rounded-lg bg-[#3868CE] px-3.5 py-1.5 text-xs font-semibold text-white"
+            >
+              Retry
+            </button>
+          </Magnet>
         </div>
       );
     }
@@ -127,19 +130,20 @@ export const PlatformWorkspace: React.FC = () => {
             {EXCHANGE_HUB_TABS.map((tab) => {
               const active = section === tab.id;
               return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleNavigate(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-[#3868CE] text-white'
-                      : 'text-[var(--nx-text-secondary)] hover:bg-[var(--nx-card-soft)] hover:text-[var(--nx-text)]'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </button>
+                <Magnet key={tab.id} padding={60} magnetStrength={2}>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate(tab.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-[#3868CE] text-white'
+                        : 'text-[var(--nx-text-secondary)] hover:bg-[var(--nx-card-soft)] hover:text-[var(--nx-text)]'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                </Magnet>
               );
             })}
           </div>
